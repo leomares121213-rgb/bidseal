@@ -1,0 +1,41 @@
+{
+  "name": "bidseal-app",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port 3005",
+    "build": "next build",
+    "start": "next start --port 3005",
+    "lint": "eslint",
+    "test": "vitest run",
+    "sync-idl": "node scripts/sync-idl.mjs",
+    "check-idl": "vitest run lib/idl-parity.test.ts",
+    "init-devnet": "node scripts/init-devnet-demo.mjs"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "^1.1.2",
+    "@noble/hashes": "1.8.0",
+    "@pollar/core": "^0.12.0",
+    "@pollar/react": "^0.12.0",
+    "@solana/spl-token": "^0.4.14",
+    "@solana/wallet-adapter-base": "^0.9.27",
+    "@solana/wallet-adapter-phantom": "^0.9.28",
+    "@solana/wallet-adapter-react": "^0.15.39",
+    "@solana/web3.js": "1.98.4",
+    "bs58": "6.0.0",
+    "lucide-react": "0.511.0",
+    "next": "16.4.6",
+    "qrcode-generator": "^1.5.2",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.1.11",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "tailwindcss": "4.1.11",
+    "typescript": "^5",
+    "vitest": "3.2.4"
+  }
+}

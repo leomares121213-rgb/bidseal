@@ -1,0 +1,3193 @@
+{
+  "address": "756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb",
+  "metadata": {
+    "name": "bidseal",
+    "version": "0.2.0",
+    "spec": "0.1.0",
+    "description": "BidSeal: Cryptographically sealed two-envelope procurement and Vickrey auction protocol on Solana"
+  },
+  "instructions": [
+    {
+      "name": "cancel_tender",
+      "docs": [
+        "Issuer-only cancellation, strictly rejected once any sealed bid has been submitted."
+      ],
+      "discriminator": [
+        34,
+        47,
+        225,
+        64,
+        53,
+        85,
+        110,
+        37
+      ],
+      "accounts": [
+        {
+          "name": "issuer",
+          "signer": true,
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "tender",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "claim_bond",
+      "docs": [
+        "Permissionless refund strictly to `ATA(bidder, bond_mint)` for honest revealers or pre-reveal disqualified bidders."
+      ],
+      "discriminator": [
+        173,
+        34,
+        157,
+        61,
+        45,
+        120,
+        246,
+        11
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "bidder",
+          "relations": [
+            "bid"
+          ]
+        },
+        {
+          "name": "tender",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          },
+          "relations": [
+            "bid"
+          ]
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bidder"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_mint",
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "bond_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "bidder_token_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "bidder"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "bond_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "commit_bid",
+      "docs": [
+        "Self-custody wallet submits a blinded financial commitment + technical proposal hash (records-only)."
+      ],
+      "discriminator": [
+        149,
+        237,
+        198,
+        113,
+        53,
+        66,
+        70,
+        76
+      ],
+      "accounts": [
+        {
+          "name": "bidder",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tender",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bidder"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "commitment",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "technical_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "commit_bonded_bid",
+      "docs": [
+        "Self-custody wallet submits a blinded commitment + locks the refundable SPL bid bond in escrow."
+      ],
+      "discriminator": [
+        204,
+        254,
+        31,
+        194,
+        36,
+        142,
+        29,
+        238
+      ],
+      "accounts": [
+        {
+          "name": "bidder",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tender",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bidder"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_mint",
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "bidder_token_account",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "bond_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "commitment",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "technical_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "commit_managed_bid",
+      "docs": [
+        "Pollar Google-account vendor gasless records-only commitment (relayer pays rent; price stays client-sealed)."
+      ],
+      "discriminator": [
+        179,
+        181,
+        162,
+        212,
+        94,
+        255,
+        228,
+        192
+      ],
+      "accounts": [
+        {
+          "name": "relayer",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "bidder"
+        },
+        {
+          "name": "tender",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bidder"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "commitment",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "technical_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "confirm_disqualification",
+      "docs": [
+        "Independent auditor co-signs the exact disqualification `reason_hash` BEFORE `reveal_start`."
+      ],
+      "discriminator": [
+        230,
+        83,
+        84,
+        12,
+        213,
+        130,
+        246,
+        187
+      ],
+      "accounts": [
+        {
+          "name": "auditor",
+          "signer": true,
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "tender",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          },
+          "relations": [
+            "bid"
+          ]
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bid.bidder",
+                "account": "Bid"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "reason_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "confirm_technical_score",
+      "docs": [
+        "Independent auditor co-signs the exact blind technical score & evidence hash BEFORE `reveal_start`."
+      ],
+      "discriminator": [
+        86,
+        119,
+        115,
+        206,
+        219,
+        128,
+        136,
+        254
+      ],
+      "accounts": [
+        {
+          "name": "auditor",
+          "signer": true,
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "tender",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          },
+          "relations": [
+            "bid"
+          ]
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bid.bidder",
+                "account": "Bid"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "score",
+          "type": "u8"
+        },
+        {
+          "name": "evidence_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "create_bonded_tender",
+      "docs": [
+        "Creates a bonded sealed tender (`bond_amount > 0`) with a PDA-owned SPL bond vault."
+      ],
+      "discriminator": [
+        69,
+        3,
+        70,
+        133,
+        202,
+        161,
+        203,
+        152
+      ],
+      "accounts": [
+        {
+          "name": "issuer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tender",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "issuer"
+              },
+              {
+                "kind": "arg",
+                "path": "args.tender_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_mint"
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "bond_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "CreateTenderArgs"
+            }
+          }
+        },
+        {
+          "name": "bond_amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "create_tender",
+      "docs": [
+        "Creates a records-only sealed tender (`bond_amount = 0`, zero SPL token transfers)."
+      ],
+      "discriminator": [
+        96,
+        126,
+        46,
+        229,
+        61,
+        33,
+        43,
+        105
+      ],
+      "accounts": [
+        {
+          "name": "issuer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "tender",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "issuer"
+              },
+              {
+                "kind": "arg",
+                "path": "args.tender_id"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "CreateTenderArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "finalize_tender",
+      "docs": [
+        "Permissionless finalization once `reveal_deadline` passes; locks the deterministic winner & clearing price."
+      ],
+      "discriminator": [
+        36,
+        155,
+        100,
+        223,
+        168,
+        111,
+        160,
+        208
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "tender",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "mark_unrevealed",
+      "docs": [
+        "Permissionless marking of unrevealed ghost bidders in records-only tenders."
+      ],
+      "discriminator": [
+        29,
+        53,
+        205,
+        215,
+        151,
+        192,
+        128,
+        204
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "signer": true
+        },
+        {
+          "name": "tender",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          },
+          "relations": [
+            "bid"
+          ]
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bid.bidder",
+                "account": "Bid"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "propose_disqualification",
+      "docs": [
+        "Issuer proposes technical disqualification BEFORE `reveal_start` (while prices are sealed)."
+      ],
+      "discriminator": [
+        174,
+        95,
+        203,
+        30,
+        237,
+        167,
+        110,
+        22
+      ],
+      "accounts": [
+        {
+          "name": "issuer",
+          "signer": true,
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "tender",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          },
+          "relations": [
+            "bid"
+          ]
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bid.bidder",
+                "account": "Bid"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "reason_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "propose_technical_score",
+      "docs": [
+        "Issuer proposes a blind Envelope-1 technical score (0..=100) BEFORE `reveal_start`."
+      ],
+      "discriminator": [
+        249,
+        197,
+        21,
+        33,
+        216,
+        11,
+        87,
+        208
+      ],
+      "accounts": [
+        {
+          "name": "issuer",
+          "signer": true,
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "tender",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          },
+          "relations": [
+            "bid"
+          ]
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bid.bidder",
+                "account": "Bid"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "score",
+          "type": "u8"
+        },
+        {
+          "name": "evidence_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "reveal_bid",
+      "docs": [
+        "Unseals a financial bid during `[reveal_start, reveal_deadline)` (by bidder, or relayer for `managed` Pollar accounts)."
+      ],
+      "discriminator": [
+        48,
+        73,
+        28,
+        255,
+        202,
+        126,
+        236,
+        196
+      ],
+      "accounts": [
+        {
+          "name": "signer",
+          "signer": true
+        },
+        {
+          "name": "bidder",
+          "relations": [
+            "bid"
+          ]
+        },
+        {
+          "name": "tender",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          },
+          "relations": [
+            "bid"
+          ]
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bidder"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        },
+        {
+          "name": "proposal_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "salt",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "slash_unrevealed_bond",
+      "docs": [
+        "Permissionless slashing of unrevealed ghost bidders' SPL bonds after finalization."
+      ],
+      "discriminator": [
+        81,
+        246,
+        196,
+        58,
+        0,
+        93,
+        63,
+        253
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "issuer",
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "tender",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          },
+          "relations": [
+            "bid"
+          ]
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bid.bidder",
+                "account": "Bid"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_mint",
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "bond_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "issuer_token_account",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "issuer"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "bond_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "sweep_bonded_bid",
+      "docs": [
+        "Pollar Google-account vendor bonded commitment: sweeps USDC sent via Pollar `sendPayment()`",
+        "from the bidder's personal `[\"bond_box\", tender, bidder]` PDA into the tender vault."
+      ],
+      "discriminator": [
+        249,
+        152,
+        107,
+        140,
+        70,
+        20,
+        214,
+        47
+      ],
+      "accounts": [
+        {
+          "name": "relayer",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "bidder"
+        },
+        {
+          "name": "tender",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  116,
+                  101,
+                  110,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender.issuer",
+                "account": "Tender"
+              },
+              {
+                "kind": "account",
+                "path": "tender.tender_id",
+                "account": "Tender"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bid",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  105,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bidder"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_box",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  98,
+                  111,
+                  110,
+                  100,
+                  95,
+                  98,
+                  111,
+                  120
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "bidder"
+              }
+            ]
+          }
+        },
+        {
+          "name": "bond_box_ata",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "bond_box"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "bond_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "bond_mint",
+          "relations": [
+            "tender"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "account",
+                "path": "tender"
+              },
+              {
+                "kind": "account",
+                "path": "token_program"
+              },
+              {
+                "kind": "account",
+                "path": "bond_mint"
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                140,
+                151,
+                37,
+                143,
+                78,
+                36,
+                137,
+                241,
+                187,
+                61,
+                16,
+                41,
+                20,
+                142,
+                13,
+                131,
+                11,
+                90,
+                19,
+                153,
+                218,
+                255,
+                16,
+                132,
+                4,
+                142,
+                123,
+                216,
+                219,
+                233,
+                248,
+                89
+              ]
+            }
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "commitment",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        },
+        {
+          "name": "technical_hash",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Bid",
+      "discriminator": [
+        143,
+        246,
+        48,
+        245,
+        42,
+        145,
+        180,
+        88
+      ]
+    },
+    {
+      "name": "Tender",
+      "discriminator": [
+        168,
+        234,
+        132,
+        162,
+        99,
+        159,
+        184,
+        91
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "BidCommitted",
+      "discriminator": [
+        81,
+        13,
+        193,
+        139,
+        0,
+        168,
+        82,
+        55
+      ]
+    },
+    {
+      "name": "BidRevealed",
+      "discriminator": [
+        227,
+        144,
+        125,
+        229,
+        28,
+        109,
+        18,
+        209
+      ]
+    },
+    {
+      "name": "BidderDisqualified",
+      "discriminator": [
+        18,
+        85,
+        26,
+        227,
+        222,
+        155,
+        118,
+        143
+      ]
+    },
+    {
+      "name": "BondClaimed",
+      "discriminator": [
+        4,
+        151,
+        48,
+        253,
+        112,
+        78,
+        238,
+        101
+      ]
+    },
+    {
+      "name": "DisqualificationProposed",
+      "discriminator": [
+        161,
+        21,
+        238,
+        225,
+        97,
+        201,
+        79,
+        164
+      ]
+    },
+    {
+      "name": "TechnicalScoreConfirmed",
+      "discriminator": [
+        171,
+        203,
+        65,
+        6,
+        111,
+        1,
+        221,
+        6
+      ]
+    },
+    {
+      "name": "TechnicalScoreProposed",
+      "discriminator": [
+        67,
+        245,
+        156,
+        134,
+        34,
+        225,
+        124,
+        109
+      ]
+    },
+    {
+      "name": "TenderCancelled",
+      "discriminator": [
+        231,
+        156,
+        105,
+        169,
+        230,
+        231,
+        53,
+        171
+      ]
+    },
+    {
+      "name": "TenderCreated",
+      "discriminator": [
+        213,
+        177,
+        246,
+        33,
+        201,
+        131,
+        23,
+        77
+      ]
+    },
+    {
+      "name": "TenderFinalized",
+      "discriminator": [
+        115,
+        240,
+        249,
+        199,
+        21,
+        154,
+        232,
+        179
+      ]
+    },
+    {
+      "name": "UnrevealedForfeited",
+      "discriminator": [
+        225,
+        114,
+        145,
+        199,
+        168,
+        176,
+        223,
+        165
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidTitle",
+      "msg": "Tender title must be 1 to 64 bytes after trimming."
+    },
+    {
+      "code": 6001,
+      "name": "InvalidCurrency",
+      "msg": "Currency code must be 1 to 8 bytes after trimming."
+    },
+    {
+      "code": 6002,
+      "name": "AuditorCannotBeIssuer",
+      "msg": "The independent auditor cannot be the same account as the tender issuer."
+    },
+    {
+      "code": 6003,
+      "name": "EmptyRequirementsHash",
+      "msg": "Published requirements hash cannot be empty."
+    },
+    {
+      "code": 6004,
+      "name": "InvalidSchedule",
+      "msg": "Invalid schedule: commit deadline must be in the future, reveal start >= commit deadline, and reveal deadline > reveal start."
+    },
+    {
+      "code": 6005,
+      "name": "InvalidAmountBounds",
+      "msg": "Minimum bid bound cannot exceed maximum bid bound."
+    },
+    {
+      "code": 6006,
+      "name": "InvalidTechnicalScore",
+      "msg": "Technical score and minimum threshold must be between 0 and 100."
+    },
+    {
+      "code": 6007,
+      "name": "InvalidBondAmount",
+      "msg": "Bonded tenders require a bond amount greater than zero."
+    },
+    {
+      "code": 6008,
+      "name": "TenderNotActive",
+      "msg": "This tender is no longer active."
+    },
+    {
+      "code": 6009,
+      "name": "CommitWindowClosed",
+      "msg": "The sealed-bid commit window has closed; late bids are rejected."
+    },
+    {
+      "code": 6010,
+      "name": "InsiderCannotBid",
+      "msg": "Insiders (the tender issuer and independent auditor) cannot submit bids."
+    },
+    {
+      "code": 6011,
+      "name": "InvalidCommitment",
+      "msg": "Bid commitment hash cannot be empty."
+    },
+    {
+      "code": 6012,
+      "name": "InvalidTechnicalHash",
+      "msg": "Technical proposal hash cannot be empty."
+    },
+    {
+      "code": 6013,
+      "name": "BondRequired",
+      "msg": "This tender requires a refundable bid bond; use commit_bonded_bid."
+    },
+    {
+      "code": 6014,
+      "name": "NotBondedTender",
+      "msg": "This tender is records-only and does not lock a bid bond."
+    },
+    {
+      "code": 6015,
+      "name": "CannotDisqualifyAfterRevealStart",
+      "msg": "Disqualification is permanently locked once the reveal phase starts (Two-Envelope rule)."
+    },
+    {
+      "code": 6016,
+      "name": "CannotScoreAfterRevealStart",
+      "msg": "Technical scoring is permanently locked once the reveal phase starts (Two-Envelope rule)."
+    },
+    {
+      "code": 6017,
+      "name": "BidNotCommitted",
+      "msg": "This bid is not in Committed status."
+    },
+    {
+      "code": 6018,
+      "name": "EmptyReasonHash",
+      "msg": "Disqualification reason hash cannot be empty."
+    },
+    {
+      "code": 6019,
+      "name": "EmptyEvidenceHash",
+      "msg": "Technical score evidence hash cannot be empty."
+    },
+    {
+      "code": 6020,
+      "name": "DisqualificationNotProposed",
+      "msg": "Issuer must propose disqualification before the auditor can confirm it."
+    },
+    {
+      "code": 6021,
+      "name": "ReasonHashMismatch",
+      "msg": "Auditor reason hash does not match the issuer's proposed disqualification reason."
+    },
+    {
+      "code": 6022,
+      "name": "TechnicalScoreNotProposed",
+      "msg": "Issuer must propose a technical score before the auditor can confirm it."
+    },
+    {
+      "code": 6023,
+      "name": "TechnicalScoreMismatch",
+      "msg": "Auditor score or evidence hash does not match the issuer's proposed blind score."
+    },
+    {
+      "code": 6024,
+      "name": "RevealNotOpen",
+      "msg": "The reveal window has not opened yet; bids remain cryptographically sealed."
+    },
+    {
+      "code": 6025,
+      "name": "RevealWindowClosed",
+      "msg": "The reveal window has closed."
+    },
+    {
+      "code": 6026,
+      "name": "BidderDisqualified",
+      "msg": "This bidder was technically disqualified before financial bids were opened."
+    },
+    {
+      "code": 6027,
+      "name": "AlreadyRevealed",
+      "msg": "This bid has already been revealed."
+    },
+    {
+      "code": 6028,
+      "name": "InvalidBidAmount",
+      "msg": "Bid amount must be greater than zero."
+    },
+    {
+      "code": 6029,
+      "name": "CommitmentMismatch",
+      "msg": "Commitment mismatch: revealed amount, proposal hash, or salt does not match the sealed hash."
+    },
+    {
+      "code": 6030,
+      "name": "RevealStillOpen",
+      "msg": "The reveal window is still open; wait until reveal_deadline to finalize."
+    },
+    {
+      "code": 6031,
+      "name": "TenderNotFinalized",
+      "msg": "This tender is not finalized yet."
+    },
+    {
+      "code": 6032,
+      "name": "BondAlreadySettled",
+      "msg": "This bid's bond has already been settled."
+    },
+    {
+      "code": 6033,
+      "name": "BondNotClaimable",
+      "msg": "Bond can only be reclaimed by bidders who revealed honestly or were disqualified before reveal."
+    },
+    {
+      "code": 6034,
+      "name": "BidNotUnrevealed",
+      "msg": "Only unrevealed committed bids can be forfeited or slashed after finalization."
+    },
+    {
+      "code": 6035,
+      "name": "CannotCancelWithBids",
+      "msg": "A tender cannot be cancelled once at least one sealed bid has been submitted."
+    },
+    {
+      "code": 6036,
+      "name": "MathOverflow",
+      "msg": "Arithmetic overflow."
+    },
+    {
+      "code": 6037,
+      "name": "UnauthorizedIssuer",
+      "msg": "Only the tender issuer can perform this action."
+    },
+    {
+      "code": 6038,
+      "name": "UnauthorizedAuditor",
+      "msg": "Only the independent auditor can perform this action."
+    },
+    {
+      "code": 6039,
+      "name": "UnauthorizedRelayer",
+      "msg": "Only the tender's authorized Pollar relayer can submit managed Google-account actions."
+    },
+    {
+      "code": 6040,
+      "name": "BondBoxInsufficient",
+      "msg": "Bidder's personal deposit box does not hold the required refundable bid bond yet."
+    },
+    {
+      "code": 6041,
+      "name": "UnauthorizedRevealSigner",
+      "msg": "Only the bidder (or the authorized relayer for a managed Google account) can reveal this bid."
+    }
+  ],
+  "types": [
+    {
+      "name": "Bid",
+      "docs": [
+        "A single bidder's sealed commitment, blind technical score, and reveal state.",
+        "PDA seeds: `[\"bid\", tender, bidder]`"
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "bidder",
+            "type": "pubkey"
+          },
+          {
+            "name": "managed",
+            "docs": [
+              "True if created via Pollar Google sign-in relayer/deposit-box; false for self-custody wallets (Phantom)."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "commitment",
+            "docs": [
+              "Envelope 2: SHA-256(\"BIDSEAL_BID_V1\" || tender || bidder || amount_le || proposal_hash || salt)"
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "technical_hash",
+            "docs": [
+              "Envelope 1: SHA-256 of public/technical eligibility dossier submitted at commit time."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "committed_at",
+            "type": "i64"
+          },
+          {
+            "name": "committed_slot",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "BidStatus"
+              }
+            }
+          },
+          {
+            "name": "disqualification_proposed",
+            "type": "bool"
+          },
+          {
+            "name": "disqualification_reason_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "proposed_tech_score",
+            "docs": [
+              "Blind Envelope-1 technical score proposed by issuer (0..=100)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "tech_score_proposed",
+            "type": "bool"
+          },
+          {
+            "name": "tech_score_evidence_hash",
+            "docs": [
+              "SHA-256 hash of the technical evaluation rubric backing the blind score."
+            ],
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "tech_score",
+            "docs": [
+              "Final dual-signed blind technical score confirmed by auditor before `reveal_start`."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "tech_scored",
+            "type": "bool"
+          },
+          {
+            "name": "revealed_amount",
+            "type": "u64"
+          },
+          {
+            "name": "revealed_proposal_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "revealed_at",
+            "type": "i64"
+          },
+          {
+            "name": "meets_bounds",
+            "docs": [
+              "True if the revealed amount satisfied `[min_amount, max_amount]` bounds."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "meets_tech_score",
+            "docs": [
+              "True if `min_technical_score == 0` OR dual-signed `tech_score >= min_technical_score`."
+            ],
+            "type": "bool"
+          },
+          {
+            "name": "bond_locked",
+            "type": "u64"
+          },
+          {
+            "name": "bond_settled",
+            "type": "bool"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BidCommitted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "bidder",
+            "type": "pubkey"
+          },
+          {
+            "name": "managed",
+            "type": "bool"
+          },
+          {
+            "name": "commitment",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "technical_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "committed_slot",
+            "type": "u64"
+          },
+          {
+            "name": "bond_locked",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BidMode",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "LowestBidWins"
+          },
+          {
+            "name": "HighestBidWins"
+          },
+          {
+            "name": "VickreySecondPrice"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BidRevealed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "bidder",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "proposal_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "meets_bounds",
+            "type": "bool"
+          },
+          {
+            "name": "meets_tech_score",
+            "type": "bool"
+          },
+          {
+            "name": "is_current_leader",
+            "type": "bool"
+          },
+          {
+            "name": "clearing_amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BidStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Committed"
+          },
+          {
+            "name": "Disqualified"
+          },
+          {
+            "name": "Revealed"
+          },
+          {
+            "name": "Forfeited"
+          }
+        ]
+      }
+    },
+    {
+      "name": "BidderDisqualified",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "bidder",
+            "type": "pubkey"
+          },
+          {
+            "name": "auditor",
+            "type": "pubkey"
+          },
+          {
+            "name": "reason_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "BondClaimed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "bidder",
+            "type": "pubkey"
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "CreateTenderArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender_id",
+            "type": "u64"
+          },
+          {
+            "name": "auditor",
+            "type": "pubkey"
+          },
+          {
+            "name": "relayer",
+            "docs": [
+              "Optional Pollar relayer pubkey (`Pubkey::default()` disables managed Google submissions)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "title",
+            "type": "string"
+          },
+          {
+            "name": "currency",
+            "type": "string"
+          },
+          {
+            "name": "requirements_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "mode",
+            "type": {
+              "defined": {
+                "name": "BidMode"
+              }
+            }
+          },
+          {
+            "name": "min_amount",
+            "type": "u64"
+          },
+          {
+            "name": "max_amount",
+            "type": "u64"
+          },
+          {
+            "name": "min_technical_score",
+            "docs": [
+              "Mandatory blind Envelope-1 technical score floor (`0` = disabled, `1..=100` = required)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "commit_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "reveal_start",
+            "type": "i64"
+          },
+          {
+            "name": "reveal_deadline",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DisqualificationProposed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "bidder",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "reason_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "TechnicalScoreConfirmed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "bidder",
+            "type": "pubkey"
+          },
+          {
+            "name": "auditor",
+            "type": "pubkey"
+          },
+          {
+            "name": "score",
+            "type": "u8"
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "TechnicalScoreProposed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "bidder",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "score",
+            "type": "u8"
+          },
+          {
+            "name": "evidence_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Tender",
+      "docs": [
+        "A single sealed-bid tender or auction.",
+        "PDA seeds: `[\"tender\", issuer, tender_id.to_le_bytes()]`"
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender_id",
+            "type": "u64"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "auditor",
+            "type": "pubkey"
+          },
+          {
+            "name": "relayer",
+            "docs": [
+              "Optional relayer authorized to submit gasless commitments/sweeps for Pollar Google-login vendors",
+              "(`Pubkey::default()` disables relayer submissions)."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "mode",
+            "type": {
+              "defined": {
+                "name": "BidMode"
+              }
+            }
+          },
+          {
+            "name": "requirements_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "min_amount",
+            "docs": [
+              "Minimum acceptable bid / Vickrey reserve price (0 = no lower bound)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "max_amount",
+            "docs": [
+              "Maximum acceptable bid / budget ceiling (0 = no upper bound)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "min_technical_score",
+            "docs": [
+              "Mandatory minimum Envelope-1 blind technical score (0 = disabled, 1..=100 = required floor)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "bond_mint",
+            "docs": [
+              "SPL token mint for bid bonds; `Pubkey::default()` for records-only tenders."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "bond_amount",
+            "docs": [
+              "Required refundable bond per bidder; 0 = records-only mode (no crypto transfers)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "commit_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "reveal_start",
+            "docs": [
+              "Start of Envelope 2 reveal. Any gap between `commit_deadline` and `reveal_start`",
+              "is the blind Envelope 1 technical evaluation & scoring window."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "reveal_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "TenderStatus"
+              }
+            }
+          },
+          {
+            "name": "commit_count",
+            "type": "u32"
+          },
+          {
+            "name": "disqualified_count",
+            "type": "u32"
+          },
+          {
+            "name": "revealed_count",
+            "type": "u32"
+          },
+          {
+            "name": "eligible_revealed_count",
+            "docs": [
+              "Count of revealed bids satisfying BOTH price bounds AND `min_technical_score`."
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "has_winner",
+            "type": "bool"
+          },
+          {
+            "name": "winner",
+            "type": "pubkey"
+          },
+          {
+            "name": "winning_amount",
+            "type": "u64"
+          },
+          {
+            "name": "winning_slot",
+            "type": "u64"
+          },
+          {
+            "name": "winning_proposal_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "has_runner_up",
+            "type": "bool"
+          },
+          {
+            "name": "runner_up_amount",
+            "docs": [
+              "Second-best eligible revealed bid (tracks #1 vs #2 spread & Vickrey clearing price)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "clearing_amount",
+            "docs": [
+              "Deterministic settlement price: `winning_amount` for First-Price/Reverse,",
+              "`runner_up_amount` (or reserve `min_amount`) for `VickreySecondPrice`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "title",
+            "type": "string"
+          },
+          {
+            "name": "currency",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TenderCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TenderCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "issuer",
+            "type": "pubkey"
+          },
+          {
+            "name": "auditor",
+            "type": "pubkey"
+          },
+          {
+            "name": "relayer",
+            "type": "pubkey"
+          },
+          {
+            "name": "tender_id",
+            "type": "u64"
+          },
+          {
+            "name": "mode",
+            "type": {
+              "defined": {
+                "name": "BidMode"
+              }
+            }
+          },
+          {
+            "name": "requirements_hash",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
+          },
+          {
+            "name": "min_technical_score",
+            "type": "u8"
+          },
+          {
+            "name": "bond_amount",
+            "type": "u64"
+          },
+          {
+            "name": "commit_deadline",
+            "type": "i64"
+          },
+          {
+            "name": "reveal_start",
+            "type": "i64"
+          },
+          {
+            "name": "reveal_deadline",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TenderFinalized",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "finalized_by",
+            "type": "pubkey"
+          },
+          {
+            "name": "has_winner",
+            "type": "bool"
+          },
+          {
+            "name": "winner",
+            "type": "pubkey"
+          },
+          {
+            "name": "winning_amount",
+            "type": "u64"
+          },
+          {
+            "name": "runner_up_amount",
+            "type": "u64"
+          },
+          {
+            "name": "clearing_amount",
+            "type": "u64"
+          },
+          {
+            "name": "eligible_revealed_count",
+            "type": "u32"
+          },
+          {
+            "name": "revealed_count",
+            "type": "u32"
+          },
+          {
+            "name": "commit_count",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "TenderStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Active"
+          },
+          {
+            "name": "Finalized"
+          },
+          {
+            "name": "Cancelled"
+          }
+        ]
+      }
+    },
+    {
+      "name": "UnrevealedForfeited",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "tender",
+            "type": "pubkey"
+          },
+          {
+            "name": "bidder",
+            "type": "pubkey"
+          },
+          {
+            "name": "slashed_amount",
+            "type": "u64"
+          }
+        ]
+      }
+    }
+  ]
+}

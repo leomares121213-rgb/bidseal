@@ -1,0 +1,10 @@
+.anchor/
+target/
+!target/idl/
+!target/types/
+**/node_modules/
+app/.next/
+app/.next-build/
+app/.env.local
+**/*.tsbuildinfo
+.DS_Store

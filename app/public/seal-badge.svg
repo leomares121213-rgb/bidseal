@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#090D16"/>
+  <rect x="36" y="36" width="440" height="440" rx="84" stroke="#10B981" stroke-opacity="0.35" stroke-width="4"/>
+  <circle cx="256" cy="224" r="96" fill="#064E3B" stroke="#10B981" stroke-width="8"/>
+  <path d="M220 218V194C220 174.118 236.118 158 256 158C275.882 158 292 174.118 292 194V218" stroke="#F8FAFC" stroke-width="16" stroke-linecap="round"/>
+  <rect x="200" y="214" width="112" height="84" rx="20" fill="#10B981"/>
+  <circle cx="256" cy="256" r="12" fill="#090D16"/>
+  <text x="256" y="392" text-anchor="middle" fill="#F8FAFC" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="700" letter-spacing="-1">BidSeal</text>
+  <text x="256" y="434" text-anchor="middle" fill="#34D399" font-family="monospace" font-size="22" font-weight="600">SHA-256 · SOLANA</text>
+</svg>
