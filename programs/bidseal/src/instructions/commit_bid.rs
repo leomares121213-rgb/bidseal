@@ -1,5 +1,11 @@
 //! Self-custody wallet sealed bid commitment (Phantom / Wallet Standard):
 //! stores only the blinded SHA-256 financial hash (Envelope 2) plus technical dossier hash (Envelope 1).
+//!
+//! Fix S5: the bid PDA `["bid", tender, bidder]` uses `init_if_needed`. A relayer can create a
+//! managed bid at any key's address without that key's signature; until the commit deadline the
+//! key's owner replaces such a bid with its own signed commitment, so squatting cannot lock a
+//! bidder out. A bid its owner signed (`managed == false`) can never be replaced, by anyone:
+//! a second self-custody commit fails with `BidAlreadyCommitted`.
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, Token, TokenAccount, TransferChecked};
@@ -23,8 +29,9 @@ pub struct CommitBid<'info> {
     )]
     pub tender: Box<Account<'info, Tender>>,
 
+    /// Created on first commit; an existing relayer-created (managed) bid is replaced (S5).
     #[account(
-        init,
+        init_if_needed,
         payer = bidder,
         space = 8 + Bid::INIT_SPACE,
         seeds = [BID_SEED, tender.key().as_ref(), bidder.key().as_ref()],
@@ -48,8 +55,9 @@ pub struct CommitBondedBid<'info> {
     )]
     pub tender: Box<Account<'info, Tender>>,
 
+    /// Created on first commit; an existing relayer-created (managed) bid is replaced (S5).
     #[account(
-        init,
+        init_if_needed,
         payer = bidder,
         space = 8 + Bid::INIT_SPACE,
         seeds = [BID_SEED, tender.key().as_ref(), bidder.key().as_ref()],
@@ -78,6 +86,34 @@ pub struct CommitBondedBid<'info> {
     pub system_program: Program<'info, System>,
 }
 
+/// Rules shared by every way of committing a bid (new or replacement).
+fn validate_commit(
+    tender: &Tender,
+    bidder: Pubkey,
+    commitment: [u8; 32],
+    technical_hash: [u8; 32],
+    now: i64,
+) -> Result<()> {
+    require!(tender.status == TenderStatus::Active, BidSealError::TenderNotActive);
+    require!(now < tender.commit_deadline, BidSealError::CommitWindowClosed);
+    require!(
+        bidder != tender.issuer && bidder != tender.auditor,
+        BidSealError::InsiderCannotBid
+    );
+    require!(commitment != [0u8; 32], BidSealError::InvalidCommitment);
+    require!(
+        technical_hash != [0u8; 32],
+        BidSealError::InvalidTechnicalHash
+    );
+    Ok(())
+}
+
+/// True when `init_if_needed` has just created the bid account (all fields still zero);
+/// every stored bid has `bid.tender` set to its tender PDA.
+fn is_new_bid(bid: &Bid) -> bool {
+    bid.tender == Pubkey::default()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_bid(
     tender: &mut Account<Tender>,
@@ -92,17 +128,7 @@ pub(crate) fn write_bid(
     let clock = Clock::get()?;
     let now = clock.unix_timestamp;
 
-    require!(tender.status == TenderStatus::Active, BidSealError::TenderNotActive);
-    require!(now < tender.commit_deadline, BidSealError::CommitWindowClosed);
-    require!(
-        bidder != tender.issuer && bidder != tender.auditor,
-        BidSealError::InsiderCannotBid
-    );
-    require!(commitment != [0u8; 32], BidSealError::InvalidCommitment);
-    require!(
-        technical_hash != [0u8; 32],
-        BidSealError::InvalidTechnicalHash
-    );
+    validate_commit(tender, bidder, commitment, technical_hash, now)?;
 
     bid.tender = tender.key();
     bid.bidder = bidder;
@@ -146,16 +172,73 @@ pub(crate) fn write_bid(
     Ok(())
 }
 
+/// S5: the key's owner (`bidder`, a signer) replaces a bid that a relayer created for that key.
+/// Only a still-`Committed`, `managed` bid can be replaced, and only before the commit deadline.
+/// Reviews of the replaced dossier (proposed or co-signed score, proposed disqualification) are
+/// void. The bond already credited to this bidder stays locked, and `commit_count` is unchanged
+/// because this replaces a bid instead of adding one.
+fn replace_managed_bid(
+    tender: &mut Account<Tender>,
+    bid: &mut Account<Bid>,
+    bidder: Pubkey,
+    commitment: [u8; 32],
+    technical_hash: [u8; 32],
+) -> Result<()> {
+    let clock = Clock::get()?;
+    validate_commit(tender, bidder, commitment, technical_hash, clock.unix_timestamp)?;
+    require!(
+        bid.managed && bid.status == BidStatus::Committed,
+        BidSealError::BidAlreadyCommitted
+    );
+
+    bid.managed = false;
+    bid.commitment = commitment;
+    bid.technical_hash = technical_hash;
+    bid.committed_at = clock.unix_timestamp;
+    bid.committed_slot = clock.slot;
+    bid.disqualification_proposed = false;
+    bid.disqualification_reason_hash = [0u8; 32];
+    bid.proposed_tech_score = 0;
+    bid.tech_score_proposed = false;
+    bid.tech_score_evidence_hash = [0u8; 32];
+    bid.tech_score = 0;
+    bid.tech_scored = false;
+
+    emit!(BidCommitted {
+        tender: tender.key(),
+        bidder,
+        managed: false,
+        commitment,
+        technical_hash,
+        committed_slot: clock.slot,
+        bond_locked: bid.bond_locked,
+    });
+
+    Ok(())
+}
+
 pub fn handle_commit_bid(
     ctx: Context<CommitBid>,
     commitment: [u8; 32],
     technical_hash: [u8; 32],
 ) -> Result<()> {
     require!(ctx.accounts.tender.bond_amount == 0, BidSealError::BondRequired);
+    let bidder = ctx.accounts.bidder.key();
+
+    if !is_new_bid(&ctx.accounts.bid) {
+        return replace_managed_bid(
+            &mut ctx.accounts.tender,
+            &mut ctx.accounts.bid,
+            bidder,
+            commitment,
+            technical_hash,
+        );
+    }
+
     write_bid(
         &mut ctx.accounts.tender,
         &mut ctx.accounts.bid,
-        ctx.accounts.bidder.key(),
+        bidder,
         false,
         ctx.bumps.bid,
         commitment,
@@ -171,11 +254,29 @@ pub fn handle_commit_bonded_bid(
 ) -> Result<()> {
     let bond_amount = ctx.accounts.tender.bond_amount;
     require!(bond_amount > 0, BidSealError::NotBondedTender);
+    let bidder = ctx.accounts.bidder.key();
+
+    if !is_new_bid(&ctx.accounts.bid) {
+        // A managed bid in a bonded tender was created by `sweep_bonded_bid`, which already
+        // moved this bidder's full bond into the vault: no second bond is taken. Fail closed
+        // if that invariant ever does not hold.
+        require!(
+            ctx.accounts.bid.bond_locked == bond_amount && !ctx.accounts.bid.bond_settled,
+            BidSealError::BidAlreadyCommitted
+        );
+        return replace_managed_bid(
+            &mut ctx.accounts.tender,
+            &mut ctx.accounts.bid,
+            bidder,
+            commitment,
+            technical_hash,
+        );
+    }
 
     write_bid(
         &mut ctx.accounts.tender,
         &mut ctx.accounts.bid,
-        ctx.accounts.bidder.key(),
+        bidder,
         false,
         ctx.bumps.bid,
         commitment,

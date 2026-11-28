@@ -1,10 +1,16 @@
 //! Bond refunds (honest revealers + pre-reveal disqualified bidders) and
 //! ghost-bidder forfeiture / slashing after finalization.
+//!
+//! Slashed bonds are BURNED from the vault (fix for S2/PoC A and PoC F). They used to be paid
+//! to the issuer, which gave the issuer (who also chooses the relayer) a reason to make bids
+//! fail to open, and made issuer shill bids free. Burning sends the money to nobody: no key,
+//! not even the program, can ever spend it, and the drop in the mint's supply is publicly
+//! verifiable.
 
 use anchor_lang::prelude::*;
 use anchor_spl::{
     associated_token::AssociatedToken,
-    token::{self, Mint, Token, TokenAccount, TransferChecked},
+    token::{self, Burn, Mint, Token, TokenAccount, TransferChecked},
 };
 
 use crate::{
@@ -83,16 +89,12 @@ pub struct MarkUnrevealed<'info> {
 
 #[derive(Accounts)]
 pub struct SlashUnrevealedBond<'info> {
-    #[account(mut)]
+    /// Any account (fee payer). Slashing is permissionless and pays nobody.
     pub payer: Signer<'info>,
-
-    /// CHECK: Verified via `tender.issuer` (`has_one = issuer`); slashed bonds go only to `ATA(issuer, bond_mint)`.
-    pub issuer: UncheckedAccount<'info>,
 
     #[account(
         seeds = [TENDER_SEED, tender.issuer.as_ref(), &tender.tender_id.to_le_bytes()],
         bump = tender.bump,
-        has_one = issuer,
         has_one = bond_mint,
     )]
     pub tender: Box<Account<'info, Tender>>,
@@ -105,6 +107,8 @@ pub struct SlashUnrevealedBond<'info> {
     )]
     pub bid: Box<Account<'info, Bid>>,
 
+    /// Writable because burning lowers the mint's supply.
+    #[account(mut)]
     pub bond_mint: Box<Account<'info, Mint>>,
 
     #[account(
@@ -115,18 +119,7 @@ pub struct SlashUnrevealedBond<'info> {
     )]
     pub vault: Box<Account<'info, TokenAccount>>,
 
-    #[account(
-        init_if_needed,
-        payer = payer,
-        associated_token::mint = bond_mint,
-        associated_token::authority = issuer,
-        associated_token::token_program = token_program,
-    )]
-    pub issuer_token_account: Box<Account<'info, TokenAccount>>,
-
     pub token_program: Program<'info, Token>,
-    pub associated_token_program: Program<'info, AssociatedToken>,
-    pub system_program: Program<'info, System>,
 }
 
 pub fn handle_claim_bond(ctx: Context<ClaimBond>) -> Result<()> {
@@ -217,19 +210,18 @@ pub fn handle_slash_unrevealed_bond(ctx: Context<SlashUnrevealedBond>) -> Result
         &bump,
     ]];
 
-    token::transfer_checked(
+    // Burn, never transfer: the tender PDA owns the vault, so it may burn from it.
+    token::burn(
         CpiContext::new_with_signer(
             ctx.accounts.token_program.key(),
-            TransferChecked {
-                from: ctx.accounts.vault.to_account_info(),
+            Burn {
                 mint: ctx.accounts.bond_mint.to_account_info(),
-                to: ctx.accounts.issuer_token_account.to_account_info(),
+                from: ctx.accounts.vault.to_account_info(),
                 authority: ctx.accounts.tender.to_account_info(),
             },
             signer_seeds,
         ),
         amount,
-        ctx.accounts.bond_mint.decimals,
     )?;
 
     emit!(UnrevealedForfeited {

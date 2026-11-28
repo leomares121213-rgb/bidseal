@@ -1,10 +1,15 @@
 "use client";
 
 /**
- * Production Authentication & Identity Context for BidSeal.
+ * Sign-in state for BidSeal.
  *
- * Uses a single non-competing synchronization effect (no ping-pong between
- * Wallet Standard, Pollar, and localStorage preview personas).
+ * - Google (Pollar) is a PREVIEW: it gives you a simulator account. With Pollar keys configured it
+ *   uses your real Pollar address, but bids still run in the simulator and no USDC is ever sent.
+ * - Phantom: the connected address is used as your simulator identity here; the live devnet flow
+ *   (/devnet) asks Phantom to sign real transactions.
+ * - Personas: the simulator's seeded issuer, auditor and suppliers.
+ *
+ * One one-way sync effect maps the active source to the simulator's active actor (no ping-pong).
  */
 
 import {
@@ -133,14 +138,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (lastSyncedSignature.current !== sig) {
         lastSyncedSignature.current = sig;
         const email = pollar.email ?? "google-user@pollar.xyz";
-        const handle = email.split("@")[0] || "Google Vendor";
+        const handle = email.split("@")[0] || "Google supplier";
         const displayName = handle.charAt(0).toUpperCase() + handle.slice(1);
         const actorId = `pollar-${addr.slice(0, 8)}`;
         updateStore((prev) =>
           ensureUserActorAction(prev, {
             pubkey: addr,
             name: displayName,
-            org: `${email.split("@")[1] || "Verified"} · Google (Pollar)`,
+            org: `${email.split("@")[1] || "Google"} · Google sign-in via Pollar (preview)`,
             role: "vendor",
             email,
             authKind: "pollar",
@@ -177,7 +182,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           ensureUserActorAction(prev, {
             pubkey: phantomAddress,
             name: `Phantom (${phantomAddress.slice(0, 4)}…${phantomAddress.slice(-4)})`,
-            org: "Self-Custody Solana Wallet",
+            org: "Your Phantom address (simulator identity)",
             role: "vendor",
             authKind: "phantom",
           }),
@@ -205,7 +210,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       const email = (previewProfile?.email || "bids@aurora-systems.io").trim().toLowerCase();
       const name = (previewProfile?.name || "Aurora Systems Ltd.").trim();
-      const org = (previewProfile?.org || "Enterprise Supplier · Google (Pollar)").trim();
+      const org = (previewProfile?.org || "Google sign-in preview (simulator account)").trim();
       const role = previewProfile?.role ?? "vendor";
       const address = seededPubkey(`pollar-google:${email}`);
 
@@ -244,9 +249,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       return;
     }
+    // Phantom is not installed: fall back to a clearly labelled simulator wallet (no real keys).
     const address = seededPubkey("phantom-preview-wallet");
-    const name = `Phantom (${address.slice(0, 4)}…${address.slice(-4)})`;
-    const org = "Self-Custody Solana Wallet (Preview)";
+    const name = `Simulator wallet (${address.slice(0, 4)}…${address.slice(-4)})`;
+    const org = "Phantom not detected: simulator-only account";
     updateStore((prev) =>
       ensureUserActorAction(prev, {
         pubkey: address,
@@ -257,7 +263,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }),
     );
     persistLocalAuth({
-      method: "phantom",
+      method: "persona",
       address,
       email: null,
       displayName: name,
@@ -303,7 +309,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         address: pollar.solanaAddress,
         email,
         displayName: activeActor.pubkey === pollar.solanaAddress ? activeActor.name : email,
-        org: "Pollar Managed Solana Wallet",
+        org: "Google sign-in via Pollar (preview)",
         role: activeActor.pubkey === pollar.solanaAddress ? activeActor.role : "vendor",
       };
     }
@@ -325,7 +331,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         address: phantomAddress,
         email: null,
         displayName: `Phantom (${phantomAddress.slice(0, 4)}…${phantomAddress.slice(-4)})`,
-        org: "Self-Custody Solana Wallet",
+        org: "Your Phantom address (simulator identity)",
         role: "vendor",
       };
     }

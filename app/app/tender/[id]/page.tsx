@@ -5,11 +5,9 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import {
   Activity,
-  AlertTriangle,
   ArrowLeft,
   Award,
   Ban,
-  CheckCircle2,
   Clock,
   Coins,
   Download,
@@ -24,13 +22,14 @@ import {
   Sparkles,
   Unlock,
   Upload,
+  UserRound,
 } from "lucide-react";
-import { GoogleLogo } from "@/components/AuthModal";
+import { ActionNotice, noticeFromFailure, type Notice } from "@/components/ActionNotice";
 import { AwardProofCard } from "@/components/AwardProofCard";
 import { PhaseCountdown } from "@/components/Countdown";
+import { SimulatorBadge, SimulatorBanner } from "@/components/SimulatorNotice";
 import { TenderShareBlink } from "@/components/TenderShareBlink";
-import { analyzeBidIntegrity, buildOcdsAuditBundle } from "@/lib/analytics";
-import { pollarConfigured } from "@/lib/config";
+import { analyzeBidIntegrity, buildAuditBundle } from "@/lib/analytics";
 import {
   bidModeLabel,
   computeBidCommitmentHex,
@@ -43,13 +42,12 @@ import {
   type SealReceipt,
 } from "@/lib/crypto";
 import {
-  BidSealProgramError,
+  canJumpToPhase,
   cancelTenderAction,
   claimBondAction,
   commitBidAction,
   confirmDisqualificationAction,
   confirmTechnicalScoreAction,
-  deriveBondBoxPda,
   finalizeTenderAction,
   forfeitOrSlashAction,
   getTenderPhase,
@@ -58,16 +56,25 @@ import {
   proposeTechnicalScoreAction,
   revealBidAction,
   type BidRecord,
+  type BidSealStore,
+  type EngineFailure,
+  type PhaseJumpTarget,
   type TenderPhase,
 } from "@/lib/engine";
 import { useAuthSession } from "@/lib/session";
 import { useBidSeal } from "@/lib/store-context";
 
 const STEPS: { key: TenderPhase; title: string; sub: string }[] = [
-  { key: "Commit", title: "1. Sealed Commit", sub: "Client-side SHA-256 seal" },
-  { key: "TechnicalReview", title: "2. Blind Tech Review", sub: "Dual-key 0–100 QCBS lock" },
-  { key: "Reveal", title: "3. Public Reveal", sub: "Verify 150-byte preimage" },
-  { key: "Finalized", title: "4. Finalized & Audited", sub: "Award, bonds & OCDS export" },
+  { key: "Commit", title: "1. Sealed bids", sub: "Price sealed with SHA-256 in the browser" },
+  { key: "TechnicalReview", title: "2. Technical review", sub: "Issuer + auditor co-sign scores" },
+  { key: "Reveal", title: "3. Reveal", sub: "Each bidder opens its own seal" },
+  { key: "Finalized", title: "4. Finalized", sub: "Award, bonds and JSON export" },
+];
+
+const CLOCK_TARGETS: { target: PhaseJumpTarget; label: string }[] = [
+  { target: "TechnicalReview", label: "Technical review" },
+  { target: "Reveal", label: "Reveal" },
+  { target: "Finalizable", label: "End reveal" },
 ];
 
 function phaseIndex(phase: TenderPhase): number {
@@ -87,10 +94,19 @@ function downloadJson(filename: string, data: unknown) {
   URL.revokeObjectURL(url);
 }
 
+/** The seal is computed during render, so it must never throw (e.g. an amount above u64). */
+function safeCommitment(params: Parameters<typeof computeBidCommitmentHex>[0]): string | null {
+  try {
+    return computeBidCommitmentHex(params);
+  } catch {
+    return null;
+  }
+}
+
 export default function TenderRoomPage() {
   const params = useParams<{ id: string }>();
-  const { store, activeActor, updateStore } = useBidSeal();
-  const { auth, pollar, openLoginModal, selectJudgePersona, claimTestUsdc } = useAuthSession();
+  const { store, hydrated, activeActor, runAction } = useBidSeal();
+  const { auth, openLoginModal, selectJudgePersona, claimTestUsdc } = useAuthSession();
   const tender = store.tenders.find((t) => t.id === params.id);
 
   // Commit composer state
@@ -103,27 +119,29 @@ export default function TenderRoomPage() {
     "ISO-9001 & ISO-27001 certified, 5 global enterprise references.",
   );
   const [saltHex, setSaltHex] = useState(() => generateSaltHex());
-  const [submittingPollar, setSubmittingPollar] = useState(false);
 
-  // Blind Envelope-1 Scoring & Disqualification state
+  // Technical scoring & disqualification state
   const [scoreInputs, setScoreInputs] = useState<Record<string, string>>({});
-  const [scoreNote, setScoreNote] = useState(
-    "Independent technical rubric evaluation (architecture, SLA, compliance).",
-  );
+  const [scoreNote, setScoreNote] = useState("Independent technical rubric evaluation (architecture, SLA, compliance).");
   const [dqReason, setDqReason] = useState(
     "Missing mandatory ISO-27001 certification and verified deployment references.",
   );
 
-  // Reveal override (lets judges intentionally tamper price by $1 to test CommitmentMismatch!)
+  // Reveal amount (a bidder can change it to see the seal refuse a different price)
   const [revealAmountOverride, setRevealAmountOverride] = useState<Record<string, string>>({});
 
-  // Feedback banner
-  const [notice, setNotice] = useState<{ tone: "ok" | "err"; title: string; detail: string } | null>(null);
+  // One inline message at a time, shown next to the control that caused it
+  const [notice, setNotice] = useState<Notice | null>(null);
 
   if (!tender) {
     return (
       <div className="rounded-3xl border border-line bg-card p-8 text-center">
-        <p className="text-lg font-semibold">Tender not found</p>
+        <p className="text-lg font-semibold">{hydrated ? "Tender not found" : "Loading simulator…"}</p>
+        {hydrated && (
+          <p className="mt-1 text-sm text-muted">
+            Simulator tenders live in this browser only. A tender created in another browser is not here.
+          </p>
+        )}
         <Link href="/" className="mt-4 inline-block text-sm font-semibold text-brand hover:underline">
           ← Back to all tenders
         </Link>
@@ -135,36 +153,38 @@ export default function TenderRoomPage() {
   const stepIdx = phaseIndex(phase);
   const isIssuer = activeActor.pubkey === tender.issuer;
   const isAuditor = activeActor.pubkey === tender.auditor;
-  const isGooglePollar = auth?.method === "pollar";
+  const isGooglePreview = auth?.method === "pollar";
   const integrity = analyzeBidIntegrity(tender);
-  const personalBondBox = deriveBondBoxPda(tender.address, activeActor.pubkey);
   const needsBondFunds = tender.bondAmount > 0 && activeActor.usdcBalance < tender.bondAmount;
+  const dismiss = () => setNotice(null);
 
-  function runAction(successTitle: string, successDetail: string, fn: () => void) {
-    try {
-      fn();
-      setNotice({ tone: "ok", title: successTitle, detail: successDetail });
-    } catch (err) {
-      if (err instanceof BidSealProgramError) {
-        setNotice({
-          tone: "err",
-          title: `REJECTED ON-CHAIN · Error ${err.code} (${err.nameCode})`,
-          detail: err.message,
-        });
-      } else {
-        setNotice({ tone: "err", title: "Action failed", detail: String(err) });
-      }
+  /**
+   * Runs one simulator action. On refusal it shows the error inline at `where` and returns false;
+   * callers only perform their own side effects (downloads, resets) when it returns true.
+   */
+  function act(
+    where: string,
+    success: { title: string; detail: string },
+    fn: (prev: BidSealStore) => BidSealStore,
+    hintFor?: (error: EngineFailure) => string | undefined,
+  ): boolean {
+    const outcome = runAction(fn);
+    if (!outcome.ok) {
+      setNotice(noticeFromFailure(outcome.error, where, hintFor?.(outcome.error)));
+      return false;
     }
+    setNotice({ tone: "ok", where, ...success });
+    return true;
   }
 
   const parsedBidAmount =
-    /^\d+$/.test(bidAmount.trim()) && Number(bidAmount) > 0 ? BigInt(bidAmount.trim()) : null;
+    /^\d{1,19}$/.test(bidAmount.trim()) && Number(bidAmount) > 0 ? BigInt(bidAmount.trim()) : null;
   const liveProposalHash =
     proposalFileHash?.hashHex ?? (proposalSummary.trim() ? sha256Hex(proposalSummary.trim()) : "");
   const liveTechnicalHash = technicalSummary.trim() ? sha256Hex(technicalSummary.trim()) : "";
   const liveCommitment =
     parsedBidAmount && liveProposalHash && saltHex.length === 64
-      ? computeBidCommitmentHex({
+      ? safeCommitment({
           tender: tender.address,
           bidder: activeActor.pubkey,
           amount: parsedBidAmount,
@@ -177,57 +197,23 @@ export default function TenderRoomPage() {
     if (!file) return;
     const hashed = await hashFileBytes(file);
     setProposalFileHash({ name: hashed.name, hashHex: hashed.hashHex });
-    setProposalSummary(
-      `Local file "${hashed.name}" (${hashed.sizeBytes.toLocaleString("en-US")} B) SHA-256 hashed in browser`,
-    );
+    setProposalSummary(`Local file "${hashed.name}" (${hashed.sizeBytes.toLocaleString("en-US")} B) hashed in this browser`);
   }
 
-  function handleExportOcds() {
+  function handleExportJson(where: string) {
     if (!tender) return;
-    const bundle = buildOcdsAuditBundle(tender);
-    downloadJson(`ocds-audit-tender-${tender.id}.json`, bundle);
+    const bundle = buildAuditBundle(tender);
+    downloadJson(`bidseal-simulator-tender-${tender.id}.json`, bundle);
     setNotice({
       tone: "ok",
-      title: "OCDS 1.1.5 Cryptographic Audit Bundle Exported",
-      detail: `Downloaded ocds-audit-tender-${tender.id}.json with SHA-256 integrity digest ${bundle.bundleSha256.slice(0, 16)}….`,
+      where,
+      title: "JSON record downloaded (OCDS-inspired)",
+      detail: `bidseal-simulator-tender-${tender.id}.json · SHA-256 of its contents ${bundle.bundleSha256.slice(0, 16)}…. It is a simulator record, not a validated OCDS release.`,
     });
   }
 
-  async function handleCommitBid() {
+  function handleCommitBid() {
     if (!tender || !parsedBidAmount || !liveCommitment) return;
-
-    // If live Pollar SDK is configured and this is a bonded USDC tender, trigger gasless Pollar sendPayment to bond_box!
-    if (pollarConfigured && isGooglePollar && pollar.isAuthenticated && tender.bondAmount > 0) {
-      setSubmittingPollar(true);
-      try {
-        const boxRes = await fetch("/api/pollar/bond-box", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tenderAddress: tender.address, bidderAddress: activeActor.pubkey }),
-        });
-        const boxJson = (await boxRes.json()) as { ok?: boolean; bondBoxUsdcAta?: string; message?: string };
-        if (boxJson.ok && boxJson.bondBoxUsdcAta) {
-          const outcome = await pollar.sendUsdcBond(
-            boxJson.bondBoxUsdcAta,
-            BigInt(tender.bondAmount) * 1_000_000n,
-          );
-          if (outcome.status === "error") {
-            setNotice({
-              tone: "err",
-              title: `Pollar Payment Declined (${outcome.code ?? "ERROR"})`,
-              detail: outcome.message ?? "Pollar gasless USDC transfer was cancelled or declined.",
-            });
-            setSubmittingPollar(false);
-            return;
-          }
-        }
-      } catch (e) {
-        setNotice({ tone: "err", title: "Pollar Bond Transfer Error", detail: String(e) });
-        setSubmittingPollar(false);
-        return;
-      }
-      setSubmittingPollar(false);
-    }
 
     const receipt: SealReceipt = {
       version: "bidseal-seal-v1",
@@ -246,57 +232,84 @@ export default function TenderRoomPage() {
       sealedAtIso: new Date().toISOString(),
     };
 
-    runAction(
-      isGooglePollar
-        ? "Gasless Google (Pollar) Bid Sealed On-Chain!"
-        : "Sealed Bid Committed On-Chain (Price 100% Hidden)",
-      `Only SHA-256 hash ${liveCommitment.slice(0, 16)}… was stored${isGooglePollar && tender.bondAmount > 0 ? ` and ${tender.bondAmount} ${tender.currency} swept from your personal bond_box PDA` : ""}. Secret salt saved locally.`,
-      () => {
-        updateStore((prev) =>
-          commitBidAction(prev, {
-            tenderId: tender.id,
-            bidderPubkey: activeActor.pubkey,
-            commitment: liveCommitment,
-            technicalHash: liveTechnicalHash,
-            technicalSummary: technicalSummary.trim(),
-            managed: isGooglePollar,
-            bondBoxSwept: true,
-            receipt,
-          }),
-        );
-        downloadJson(`bidseal-seal-tender-${tender.id}-${activeActor.id}.json`, receipt);
-        setSaltHex(generateSaltHex());
-        setProposalFileHash(null);
+    const ok = act(
+      "commit",
+      {
+        title: isGooglePreview ? "Sealed bid recorded (Google preview, simulator)" : "Sealed bid recorded (simulator)",
+        detail: `Only the hash ${liveCommitment.slice(0, 16)}… is public. Your receipt (amount + salt) was downloaded: keep it to reveal.${
+          tender.bondAmount > 0 ? " The bond is simulated; no USDC moved." : ""
+        }`,
       },
+      (prev) =>
+        commitBidAction(prev, {
+          tenderId: tender.id,
+          bidderPubkey: activeActor.pubkey,
+          commitment: liveCommitment,
+          technicalHash: liveTechnicalHash,
+          technicalSummary: technicalSummary.trim(),
+          managed: isGooglePreview,
+          // Google preview: the bond box is simulated as funded; no Pollar payment is ever sent.
+          bondBoxSwept: true,
+          receipt,
+        }),
     );
+    if (!ok) return;
+    downloadJson(`bidseal-seal-tender-${tender.id}-${activeActor.id}.json`, receipt);
+    setSaltHex(generateSaltHex());
+    setProposalFileHash(null);
   }
 
-  function handleRevealForBid(bid: BidRecord, overrideAmount?: number) {
+  function handleRevealForBid(bid: BidRecord, amountText: string) {
     if (!tender) return;
+    const where = `bid:${bid.bidder}`;
     const receipt = store.localReceipts[`${tender.address}:${bid.bidder}`];
     if (!receipt) {
       setNotice({
         tone: "err",
-        title: "No local seal receipt found",
-        detail: "Upload this bidder's .bidseal-seal.json receipt to reveal.",
+        where,
+        title: "No seal receipt in this browser",
+        detail: "Upload this bidder's .json seal receipt with “Reveal from receipt file”.",
       });
       return;
     }
-    const amt = overrideAmount ?? Number(receipt.amount);
-    runAction(
-      `Bid Unsealed & Verified (${formatMoney(amt, tender.currency)})`,
-      `150-byte SHA-256 matched the original commitment for ${bid.bidderName}.`,
-      () => {
-        updateStore((prev) =>
-          revealBidAction(prev, {
-            tenderId: tender.id,
-            bidderPubkey: bid.bidder,
-            amount: amt,
-            proposalHash: receipt.proposalHash,
-            proposalSummary: receipt.proposalSummary,
-            salt: receipt.salt,
-          }),
-        );
+    const amt = Number(amountText);
+    act(
+      where,
+      {
+        title: `Seal opened: ${formatMoney(amt, tender.currency)}`,
+        detail: `The 150-byte seal matched ${bid.bidderName}'s commitment.`,
+      },
+      (prev) =>
+        revealBidAction(prev, {
+          tenderId: tender.id,
+          bidderPubkey: bid.bidder,
+          amount: amt,
+          proposalHash: receipt.proposalHash,
+          proposalSummary: receipt.proposalSummary,
+          salt: receipt.salt,
+        }),
+    );
+  }
+
+  function handleRevealFromFile(raw: string) {
+    if (!tender) return;
+    act(
+      "reveal-upload",
+      {
+        title: "Receipt matched: bid revealed",
+        detail:
+          "The uploaded receipt reproduced the stored commitment. Like the program, anyone holding a receipt can open that bid, but only exactly as it was sealed.",
+      },
+      (prev) => {
+        const r = parseSealReceipt(raw);
+        return revealBidAction(prev, {
+          tenderId: tender.id,
+          bidderPubkey: r.bidder,
+          amount: Number(r.amount),
+          proposalHash: r.proposalHash,
+          proposalSummary: r.proposalSummary,
+          salt: r.salt,
+        });
       },
     );
   }
@@ -305,68 +318,56 @@ export default function TenderRoomPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline">
-          <ArrowLeft className="size-4" /> All Tenders
+          <ArrowLeft className="size-4" /> All tenders
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleExportOcds}
+            onClick={() => handleExportJson("top")}
             className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink shadow-2xs hover:border-brand"
           >
-            <Download className="size-3.5 text-brand" /> Export OCDS Bundle (.json)
+            <Download className="size-3.5 text-brand" /> Export JSON (OCDS-inspired)
           </button>
 
-          {/* Local Simulator Phase Controls */}
+          {/* Simulator clock: fast-forward only, like Solana's clock */}
           {tender.status === "Active" && (
             <div className="flex flex-wrap items-center gap-1 rounded-xl border border-line bg-white px-2.5 py-1 text-xs shadow-2xs">
               <Clock className="size-3.5 text-brand" />
-              <span className="px-1 font-medium text-muted">Demo Phase:</span>
-              {(["Commit", "TechnicalReview", "Reveal", "Finalizable"] as const).map((target) => (
-                <button
-                  key={target}
-                  type="button"
-                  onClick={() => {
-                    updateStore((prev) => jumpToPhase(prev, tender.id, target));
-                    setNotice({
-                      tone: "ok",
-                      title: `Phase switched to ${target}`,
-                      detail: "On Solana devnet/mainnet, phases advance automatically via Clock::get().unix_timestamp.",
-                    });
-                  }}
-                  className={`rounded-lg px-2.5 py-1 font-semibold transition-colors ${
-                    phase === target ? "bg-ink text-white" : "text-muted hover:bg-paper hover:text-ink"
-                  }`}
-                >
-                  {target === "TechnicalReview" ? "Blind Review" : target === "Finalizable" ? "End Reveal" : target}
-                </button>
-              ))}
+              <span className="px-1 font-medium text-muted">Simulator clock, fast-forward to:</span>
+              {CLOCK_TARGETS.map(({ target, label }) => {
+                const allowed = canJumpToPhase(store, tender.id, target);
+                return (
+                  <button
+                    key={target}
+                    type="button"
+                    disabled={!allowed}
+                    title={allowed ? undefined : "Already in or past this phase (time only moves forward)"}
+                    onClick={() =>
+                      act(
+                        "top",
+                        {
+                          title: `Clock moved forward: ${label}`,
+                          detail:
+                            "Simulator only, and it moves every tender's clock. On Solana, phases follow the cluster clock and cannot be skipped.",
+                        },
+                        (prev) => jumpToPhase(prev, tender.id, target),
+                      )
+                    }
+                    className="rounded-lg px-2.5 py-1 font-semibold text-muted transition-colors hover:bg-paper hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
       </div>
 
-      {/* Feedback Banner */}
-      {notice && (
-        <div
-          role={notice.tone === "err" ? "alert" : "status"}
-          className={`animate-rise flex items-start gap-3 rounded-2xl border px-4 py-3.5 text-sm ${
-            notice.tone === "ok"
-              ? "border-brand/30 bg-brand-soft text-brand-deep"
-              : "border-danger/30 bg-danger-soft text-danger"
-          }`}
-        >
-          {notice.tone === "ok" ? (
-            <CheckCircle2 className="mt-0.5 size-5 shrink-0" />
-          ) : (
-            <AlertTriangle className="mt-0.5 size-5 shrink-0" />
-          )}
-          <div>
-            <p className="font-semibold">{notice.title}</p>
-            <p className="mt-0.5 text-xs opacity-90">{notice.detail}</p>
-          </div>
-        </div>
-      )}
+      <SimulatorBanner />
+
+      <ActionNotice notice={notice} where="top" onDismiss={dismiss} />
 
       {/* Header Card */}
       <section className="rounded-3xl border border-line bg-card p-6 shadow-xs sm:p-8">
@@ -381,20 +382,21 @@ export default function TenderRoomPage() {
               </span>
               {tender.minTechnicalScore > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-900">
-                  <Award className="size-3.5" /> Blind Tech Floor ≥ {tender.minTechnicalScore}/100
+                  <Award className="size-3.5" /> Minimum technical score {tender.minTechnicalScore}/100
                 </span>
               )}
               <span className="rounded-full bg-gold-soft px-2.5 py-0.5 font-semibold text-gold">
                 {tender.bondAmount > 0
-                  ? `Escrow Bond: ${formatMoney(tender.bondAmount, tender.currency)}`
-                  : `Records-Only (${tender.currency})`}
+                  ? `Simulated bond: ${formatMoney(tender.bondAmount, tender.currency)}`
+                  : `Records only (${tender.currency})`}
               </span>
             </div>
 
             <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-4xl">{tender.title}</h1>
             <p className="mt-2 text-sm leading-relaxed text-muted">{tender.description}</p>
-            <div className="mt-3">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <PhaseCountdown tender={tender} baseNowSec={store.nowSec} phase={phase} />
+              <SimulatorBadge />
             </div>
           </div>
 
@@ -403,18 +405,19 @@ export default function TenderRoomPage() {
               <button
                 type="button"
                 onClick={() =>
-                  runAction(
-                    "Tender Finalized Permissionlessly!",
-                    "Winner and clearing price locked permanently on-chain.",
-                    () =>
-                      updateStore((prev) =>
-                        finalizeTenderAction(prev, { tenderId: tender.id, callerPubkey: activeActor.pubkey }),
-                      ),
+                  act(
+                    "header",
+                    {
+                      title: "Tender finalized (simulator)",
+                      detail:
+                        "Winner and price computed by BidSeal's rules. On Solana, anyone can send finalize_tender after the reveal deadline.",
+                    },
+                    (prev) => finalizeTenderAction(prev, { tenderId: tender.id, callerPubkey: activeActor.pubkey }),
                   )
                 }
                 className="inline-flex items-center gap-2 rounded-xl bg-brand px-5 py-3 text-sm font-semibold text-white hover:bg-brand-deep"
               >
-                <Gavel className="size-4" /> Finalize Tender (Permissionless)
+                <Gavel className="size-4" /> Finalize tender (anyone can)
               </button>
             )}
 
@@ -422,22 +425,21 @@ export default function TenderRoomPage() {
               <button
                 type="button"
                 onClick={() =>
-                  runAction(
-                    "Tender Cancelled (Zero Bids)",
-                    "Cancelled cleanly because zero sealed bids had been submitted.",
-                    () =>
-                      updateStore((prev) =>
-                        cancelTenderAction(prev, { tenderId: tender.id, callerPubkey: activeActor.pubkey }),
-                      ),
+                  act(
+                    "header",
+                    { title: "Tender cancelled (it had no bids)", detail: "Cancelling is only allowed before the first bid." },
+                    (prev) => cancelTenderAction(prev, { tenderId: tender.id, callerPubkey: activeActor.pubkey }),
                   )
                 }
                 className="inline-flex items-center gap-1.5 rounded-xl border border-danger/30 bg-white px-3 py-1.5 text-xs font-semibold text-danger hover:bg-danger-soft"
               >
-                <Ban className="size-3.5" /> Try Cancel Tender
+                <Ban className="size-3.5" /> Try to cancel tender
               </button>
             )}
           </div>
         </div>
+
+        <ActionNotice notice={notice} where="header" onDismiss={dismiss} className="mt-4" />
 
         {/* 4-Phase Stepper */}
         <ol className="mt-6 grid gap-3 sm:grid-cols-4">
@@ -462,7 +464,7 @@ export default function TenderRoomPage() {
           })}
         </ol>
 
-        {/* Winner & Vickrey Clearing Price Banner */}
+        {/* Winner & clearing price */}
         {tender.hasWinner && tender.winningAmount !== undefined && (
           <div className="mt-6 rounded-2xl bg-slate-950 px-5 py-4 text-white">
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -470,7 +472,7 @@ export default function TenderRoomPage() {
                 <Sparkles className="size-6 shrink-0 text-emerald-400" />
                 <div>
                   <p className="text-xs uppercase tracking-wider text-emerald-400">
-                    {tender.status === "Finalized" ? "Official Verified Winner" : "Current Verified Leader"}
+                    {tender.status === "Finalized" ? "Winner (BidSeal's rules, simulated)" : "Current leader (simulated)"}
                   </p>
                   <p className="text-lg font-semibold">
                     {tender.winnerName} ·{" "}
@@ -479,26 +481,26 @@ export default function TenderRoomPage() {
                 </div>
               </div>
               <p className="font-mono text-xs text-slate-400">
-                Commit Slot #{tender.winningSlot} · {shortKey(tender.winner ?? "", 6)}
+                Simulated commit slot #{tender.winningSlot} · {shortKey(tender.winner ?? "", 6)}
               </p>
             </div>
 
             {tender.mode === "VickreySecondPrice" && tender.clearingAmount !== undefined && (
               <div className="mt-3 grid gap-2 rounded-xl border border-white/10 bg-white/5 p-3 text-xs sm:grid-cols-3">
                 <div>
-                  <p className="text-slate-400">Winning Sealed Bid (#1)</p>
+                  <p className="text-slate-400">Winning bid</p>
                   <p className="num text-base font-semibold">{formatMoney(tender.winningAmount, tender.currency)}</p>
                 </div>
                 <div>
                   <p className="flex items-center gap-1 text-amber-300">
-                    <Scale className="size-3.5" /> Vickrey Clearing Price (Pays #2)
+                    <Scale className="size-3.5" /> Price paid (second-highest valid bid)
                   </p>
                   <p className="num text-base font-semibold text-amber-300">
                     {formatMoney(tender.clearingAmount, tender.currency)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-slate-400">Truthful Bidding Surplus Saved</p>
+                  <p className="text-slate-400">Winning bid minus price paid</p>
                   <p className="num text-base font-semibold text-emerald-400">
                     {formatMoney(Math.max(0, tender.winningAmount - tender.clearingAmount), tender.currency)}
                   </p>
@@ -508,11 +510,11 @@ export default function TenderRoomPage() {
           </div>
         )}
 
-        {/* Frozen Public Requirements */}
+        {/* Published requirements */}
         <div className="mt-6 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
           <div className="rounded-2xl border border-line bg-paper/70 p-4">
             <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-              <FileCheck2 className="size-4 text-brand" /> Frozen Public Specification (Immutable On-Chain)
+              <FileCheck2 className="size-4 text-brand" /> Published specification and its SHA-256 fingerprint
             </p>
             <pre className="mt-2 whitespace-pre-wrap font-sans text-xs leading-relaxed text-ink">
               {tender.requirementsText}
@@ -524,48 +526,49 @@ export default function TenderRoomPage() {
 
           <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-line bg-paper/70 p-4 text-xs">
             <div>
-              <dt className="text-muted">Issuer (Authority)</dt>
+              <dt className="text-muted">Issuer</dt>
               <dd className="mt-0.5 font-semibold text-ink">{tender.issuerName}</dd>
               <dd className="font-mono text-[10px] text-muted">{shortKey(tender.issuer)}</dd>
             </div>
             <div>
-              <dt className="text-muted">Independent Auditor</dt>
+              <dt className="text-muted">Auditor (co-signs scores)</dt>
               <dd className="mt-0.5 font-semibold text-ink">{tender.auditorName}</dd>
               <dd className="font-mono text-[10px] text-muted">{shortKey(tender.auditor)}</dd>
             </div>
             <div>
-              <dt className="text-muted">Allowed Range</dt>
+              <dt className="text-muted">Allowed range</dt>
               <dd className="num mt-0.5 font-semibold text-ink">
                 {tender.minAmount > 0 ? formatMoney(tender.minAmount, tender.currency) : "No floor"} –{" "}
                 {tender.maxAmount > 0 ? formatMoney(tender.maxAmount, tender.currency) : "No ceiling"}
               </dd>
             </div>
             <div>
-              <dt className="text-muted">PDA Bond Vault</dt>
+              <dt className="text-muted">Simulated bond vault</dt>
               <dd className="num mt-0.5 font-semibold text-ink">
-                {tender.bondAmount > 0 ? formatMoney(tender.vaultBalance, tender.currency) : "Records-Only ($0)"}
+                {tender.bondAmount > 0 ? formatMoney(tender.vaultBalance, tender.currency) : "Records only"}
               </dd>
             </div>
             <div className="col-span-2 border-t border-line pt-2">
-              <dt className="text-muted">Tender PDA Address</dt>
+              <dt className="text-muted">Simulated tender address (not on Solana)</dt>
               <dd className="break-all font-mono text-[11px] text-ink">{tender.address}</dd>
             </div>
           </dl>
         </div>
       </section>
 
-      {/* Shareable Award Proof Card when Finalized */}
+      {/* Award card when finalized */}
       {tender.status === "Finalized" && tender.hasWinner && <AwardProofCard tender={tender} />}
 
-      {/* PHASE 1: Commit Composer (with Pollar Google Sign-In + Faucet Guard) */}
+      {/* PHASE 1: Commit composer */}
       {phase === "Commit" && (
         <section className="rounded-3xl border border-brand/35 bg-card p-6 shadow-xs">
           {!auth ? (
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <h2 className="text-lg font-semibold text-ink">Sign in to Submit a Sealed Bid</h2>
+                <h2 className="text-lg font-semibold text-ink">Sign in to submit a sealed bid</h2>
                 <p className="mt-1 text-xs text-muted">
-                  Continue with Google (via Pollar) for a seedless, gasless Solana bidding account — or connect Phantom.
+                  Pick a simulator persona, try the Google sign-in preview, or connect Phantom. Bids on this page stay in
+                  your browser.
                 </p>
               </div>
               <button
@@ -573,10 +576,7 @@ export default function TenderRoomPage() {
                 onClick={openLoginModal}
                 className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
               >
-                <span className="grid size-5 place-items-center rounded bg-white">
-                  <GoogleLogo className="size-3.5" />
-                </span>
-                Sign in with Google
+                <UserRound className="size-4" /> Sign in
               </button>
             </div>
           ) : (
@@ -585,20 +585,20 @@ export default function TenderRoomPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="flex items-center gap-2 text-lg font-semibold text-ink">
-                      <Lock className="size-5 text-brand" /> Submit a Sealed Bid
+                      <Lock className="size-5 text-brand" /> Submit a sealed bid
                     </h2>
                     <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand-deep">
                       Bidding as {activeActor.name}
                     </span>
-                    {isGooglePollar && (
+                    {isGooglePreview && (
                       <span className="rounded-full border border-line bg-paper px-2.5 py-0.5 text-[11px] font-medium text-ink">
-                        Pollar Gasless · 0 SOL Needed
+                        Google sign-in preview
                       </span>
                     )}
                   </div>
                   <p className="mt-1 text-xs text-muted">
-                    Your price is SHA-256 sealed in your browser before touching Solana. Neither officers nor Pollar can
-                    see your bid amount.
+                    Your price is sealed in your browser (SHA-256 with a random 256-bit salt). In this simulator nothing
+                    leaves your browser; on Solana only the 32-byte hash would be published.
                   </p>
                 </div>
 
@@ -608,21 +608,20 @@ export default function TenderRoomPage() {
                     onClick={() => selectJudgePersona("vendor_c")}
                     className="rounded-xl bg-gold-soft px-3 py-1.5 text-xs font-semibold text-gold hover:bg-amber-200"
                   >
-                    Switch to Vendor Persona (or test InsiderCannotBid)
+                    Switch to a supplier persona (or click Seal to see InsiderCannotBid)
                   </button>
                 )}
               </div>
 
-              {/* Astra UX Rule #2: Offer Free Test USDC BEFORE user hits insufficient balance! */}
               {needsBondFunds && !isIssuer && !isAuditor && (
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand/30 bg-brand-soft/60 px-4 py-3 text-xs">
                   <div>
                     <p className="font-semibold text-brand-deep">
-                      Step 1: Fund your account for the {formatMoney(tender.bondAmount, tender.currency)} refundable bid
-                      bond
+                      This tender needs a {formatMoney(tender.bondAmount, tender.currency)} bid bond (simulated)
                     </p>
                     <p className="text-slate-700">
-                      Current balance: {activeActor.usdcBalance} {tender.currency}. Claim free devnet test tokens first.
+                      Simulator balance: {activeActor.usdcBalance} {tender.currency}. Add simulated test USDC first; these
+                      are not real tokens.
                     </p>
                   </div>
                   <button
@@ -630,16 +629,14 @@ export default function TenderRoomPage() {
                     onClick={() => claimTestUsdc(1_500)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-4 py-2 font-semibold text-white hover:bg-brand-deep"
                   >
-                    <Coins className="size-3.5" /> Get 1,500 Free Test USDC
+                    <Coins className="size-3.5" /> Add 1,500 simulated USDC
                   </button>
                 </div>
               )}
 
               <div className="mt-4 grid gap-4 md:grid-cols-3">
                 <div>
-                  <label className="block text-xs font-semibold text-muted">
-                    Secret Bid Price ({tender.currency})
-                  </label>
+                  <label className="block text-xs font-semibold text-muted">Secret bid price ({tender.currency})</label>
                   <input
                     type="number"
                     min="1"
@@ -649,9 +646,7 @@ export default function TenderRoomPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-muted">
-                    Envelope 1: Public Technical Dossier
-                  </label>
+                  <label className="block text-xs font-semibold text-muted">Technical offer summary (public)</label>
                   <input
                     value={technicalSummary}
                     onChange={(e) => setTechnicalSummary(e.target.value)}
@@ -660,9 +655,9 @@ export default function TenderRoomPage() {
                 </div>
                 <div>
                   <div className="flex items-center justify-between">
-                    <label className="block text-xs font-semibold text-muted">Envelope 2: Proposal Spec (Sealed)</label>
+                    <label className="block text-xs font-semibold text-muted">Proposal (sealed with the price)</label>
                     <label className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-brand hover:underline">
-                      <Upload className="size-3" /> Hash File
+                      <Upload className="size-3" /> Hash a file
                       <input
                         type="file"
                         className="hidden"
@@ -681,12 +676,10 @@ export default function TenderRoomPage() {
                 </div>
               </div>
 
-              {/* Progressive Disclosure for Raw Cryptographic Preimage & Pollar Deposit Box */}
               <details className="mt-4 rounded-2xl border border-line bg-paper/70 text-xs">
                 <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 font-medium text-ink [&::-webkit-details-marker]:hidden">
                   <span className="inline-flex items-center gap-1.5">
-                    <KeyRound className="size-3.5 text-brand" /> Inspect Live 150-Byte SHA-256 Seal
-                    {isGooglePollar && tender.bondAmount > 0 ? " & Personal Pollar Deposit Box PDA" : ""}
+                    <KeyRound className="size-3.5 text-brand" /> Inspect the 150-byte seal
                   </span>
                   <span className="font-mono text-[11px] text-muted">
                     {liveCommitment ? `${liveCommitment.slice(0, 14)}…` : "—"} ▾
@@ -694,63 +687,55 @@ export default function TenderRoomPage() {
                 </summary>
                 <div className="grid gap-3 border-t border-line p-4 md:grid-cols-2">
                   <div>
-                    <p className="text-[11px] font-semibold text-muted">256-Bit Secret Salt (Stays in Browser Vault)</p>
+                    <p className="text-[11px] font-semibold text-muted">Secret 256-bit salt (stays in your browser)</p>
                     <code className="mt-1 block break-all font-mono text-[11px] text-ink">{saltHex}</code>
                   </div>
                   <div>
-                    <p className="text-[11px] font-semibold text-muted">On-Chain Commitment (BIDSEAL_BID_V1)</p>
+                    <p className="text-[11px] font-semibold text-muted">Commitment (BIDSEAL_BID_V1)</p>
                     <code className="mt-1 block break-all font-mono text-[11px] text-brand-deep">
-                      {liveCommitment ?? "Enter positive integer amount"}
+                      {liveCommitment ?? "Enter a whole-number amount (up to 64-bit)"}
                     </code>
                   </div>
-                  {isGooglePollar && tender.bondAmount > 0 && (
-                    <div className="md:col-span-2 border-t border-line pt-2">
-                      <p className="text-[11px] font-semibold text-muted">
-                        Personal Trustless Pollar Deposit Box PDA (<code>[&quot;bond_box&quot;, tender, bidder]</code>)
-                      </p>
-                      <code className="mt-0.5 block break-all font-mono text-[11px] text-ink">{personalBondBox}</code>
-                    </div>
-                  )}
                 </div>
               </details>
 
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs text-muted">
                   {tender.bondAmount > 0
-                    ? `${formatMoney(tender.bondAmount, tender.currency)} refundable bond (balance: ${formatMoney(activeActor.usdcBalance, tender.currency)}). Honest revealers reclaim 100%.`
-                    : "Records-Only mode: zero token custody required."}
+                    ? `${formatMoney(tender.bondAmount, tender.currency)} simulated bond (balance: ${formatMoney(activeActor.usdcBalance, tender.currency)}). Bidders who reveal get it back.`
+                    : "Records only: no tokens are held."}
+                  {isGooglePreview && tender.bondAmount > 0 ? " Google preview: no USDC payment is sent." : ""}
                 </p>
                 <button
                   type="button"
-                  onClick={() => void handleCommitBid()}
-                  disabled={!liveCommitment || submittingPollar}
+                  onClick={handleCommitBid}
+                  disabled={!liveCommitment}
                   className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                 >
                   <Lock className="size-4 text-emerald-400" />
-                  {submittingPollar
-                    ? "Sending Gasless Pollar Bond…"
-                    : isGooglePollar
-                      ? "Seal & Submit via Google (0 Gas)"
-                      : "Commit Sealed Bid & Save Receipt"}
+                  {isGooglePreview ? "Seal bid (Google preview)" : "Seal bid & save receipt"}
                 </button>
               </div>
+
+              <ActionNotice notice={notice} where="commit" onDismiss={dismiss} className="mt-4" />
             </>
           )}
         </section>
       )}
 
-      {/* PHASE 2 GUIDE: Blind Envelope-1 Scoring & Disqualification */}
+      {/* PHASE 2 GUIDE: technical scoring & disqualification */}
       {phase === "TechnicalReview" && (
         <section className="rounded-3xl border border-amber-300 bg-gold-soft/75 p-5 text-xs text-amber-950">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="max-w-3xl">
               <p className="flex items-center gap-1.5 text-sm font-semibold">
-                <EyeOff className="size-4" /> Envelope 1: Blind Technical Evaluation Window (All Prices 100% Sealed)
+                <EyeOff className="size-4" /> Technical review: prices are still sealed
               </p>
               <p className="mt-1 leading-relaxed">
-                The <strong>Issuer</strong> proposes blind 0–100 technical scores or disqualifications, and the{" "}
-                <strong>Independent Auditor</strong> co-signs the exact score &amp; rubric hash{" "}
-                <em>before Reveal opens</em>. Once Reveal opens, all scores freeze permanently on-chain.
+                The <strong>issuer</strong> proposes a 0–100 technical score (or a disqualification) and the{" "}
+                <strong>auditor</strong> co-signs the same score and rubric hash <em>before reveal starts</em>. After that,
+                scores can no longer change. A co-signed score is final, and only a score both sign <em>below</em> the
+                minimum excludes a bid; an unscored bid stays eligible.
               </p>
             </div>
             <div className="flex gap-2">
@@ -759,14 +744,14 @@ export default function TenderRoomPage() {
                 onClick={() => selectJudgePersona("issuer")}
                 className="rounded-xl bg-white px-3 py-1.5 font-semibold text-ink shadow-2xs hover:bg-paper"
               >
-                Act as Issuer
+                Act as issuer
               </button>
               <button
                 type="button"
                 onClick={() => selectJudgePersona("auditor")}
                 className="rounded-xl bg-ink px-3 py-1.5 font-semibold text-white hover:bg-slate-800"
               >
-                Act as Auditor
+                Act as auditor
               </button>
             </div>
           </div>
@@ -781,7 +766,7 @@ export default function TenderRoomPage() {
               />
             </label>
             <label className="flex items-center gap-2">
-              <span className="shrink-0 font-semibold">Disqualify reason:</span>
+              <span className="shrink-0 font-semibold">Disqualification reason:</span>
               <input
                 value={dqReason}
                 onChange={(e) => setDqReason(e.target.value)}
@@ -792,51 +777,43 @@ export default function TenderRoomPage() {
         </section>
       )}
 
-      {/* Bids Table */}
+      {/* Bids */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xl font-semibold">Sealed Bids &amp; Verification Board ({tender.bids.length})</h2>
+          <h2 className="text-xl font-semibold">Sealed bids ({tender.bids.length})</h2>
           {phase === "Reveal" && (
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink hover:border-brand">
-              <FastForward className="size-3.5 text-brand" /> Reveal from .bidseal-seal.json
+              <FastForward className="size-3.5 text-brand" /> Reveal from receipt file (.json)
               <input
                 type="file"
                 accept=".json"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
+                  e.target.value = "";
                   if (!file) return;
-                  void file.text().then((raw) => {
-                    runAction("Receipt Verified & Bid Revealed!", "Uploaded seal matched on-chain commitment.", () => {
-                      const r = parseSealReceipt(raw);
-                      updateStore((prev) =>
-                        revealBidAction(prev, {
-                          tenderId: tender.id,
-                          bidderPubkey: r.bidder,
-                          amount: Number(r.amount),
-                          proposalHash: r.proposalHash,
-                          proposalSummary: r.proposalSummary,
-                          salt: r.salt,
-                        }),
-                      );
-                    });
-                  });
+                  void file.text().then(handleRevealFromFile);
                 }}
               />
             </label>
           )}
         </div>
 
+        <ActionNotice notice={notice} where="reveal-upload" onDismiss={dismiss} />
+
         {tender.bids.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-line bg-card p-8 text-center text-sm text-muted">
-            No sealed bids submitted yet. Sign in above to submit the first blinded SHA-256 commitment.
+            No sealed bids yet. Sign in above to submit the first one.
           </div>
         ) : (
           <div className="grid gap-3.5">
             {tender.bids.map((bid) => {
-              const receipt = store.localReceipts[`${tender.address}:${bid.bidder}`];
+              const where = `bid:${bid.bidder}`;
+              const isOwnBid = bid.bidder === activeActor.pubkey;
+              const receipt = isOwnBid ? store.localReceipts[`${tender.address}:${bid.bidder}`] : undefined;
+              const bidderActor = store.actors.find((a) => a.pubkey === bid.bidder);
               const isWinner = tender.hasWinner && tender.winner === bid.bidder;
-              const overrideVal = revealAmountOverride[bid.bidder] ?? (receipt ? receipt.amount : "");
+              const revealAmount = revealAmountOverride[bid.bidder] ?? (receipt ? receipt.amount : "");
               const scoreDraft = scoreInputs[bid.bidder] ?? String(bid.proposedTechScore ?? 85);
 
               return (
@@ -855,7 +832,7 @@ export default function TenderRoomPage() {
                         </code>
                         {bid.managed && (
                           <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand-deep">
-                            Google · Pollar
+                            Google preview
                           </span>
                         )}
                         <span
@@ -869,7 +846,7 @@ export default function TenderRoomPage() {
                                   : "bg-slate-900 text-white"
                           }`}
                         >
-                          {bid.status === "Committed" ? "🔒 SEALED" : bid.status.toUpperCase()}
+                          {bid.status === "Committed" ? "SEALED" : bid.status.toUpperCase()}
                         </span>
 
                         {bid.techScored && bid.techScore !== undefined && (
@@ -880,7 +857,7 @@ export default function TenderRoomPage() {
                                 : "bg-danger-soft text-danger"
                             }`}
                           >
-                            <Award className="size-3" /> Blind Tech: {bid.techScore}/100
+                            <Award className="size-3" /> Technical score {bid.techScore}/100 (co-signed)
                             {tender.minTechnicalScore > 0 &&
                               (bid.techScore >= tender.minTechnicalScore ? " PASS" : ` < ${tender.minTechnicalScore}`)}
                           </span>
@@ -888,7 +865,7 @@ export default function TenderRoomPage() {
 
                         {!bid.techScored && bid.techScoreProposed && bid.proposedTechScore !== undefined && (
                           <span className="rounded-full bg-gold-soft px-2.5 py-0.5 text-xs font-semibold text-gold">
-                            Tech {bid.proposedTechScore}/100 (Awaiting Auditor)
+                            Score {bid.proposedTechScore}/100 proposed (awaiting auditor)
                           </span>
                         )}
 
@@ -899,28 +876,29 @@ export default function TenderRoomPage() {
                         )}
                         {bid.status === "Revealed" && bid.meetsBounds === false && (
                           <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-semibold text-danger">
-                            Outside Budget / Reserve
+                            Outside budget / reserve
                           </span>
                         )}
                         {bid.status === "Revealed" && bid.meetsTechScore === false && (
                           <span className="rounded-full bg-danger-soft px-2.5 py-0.5 text-xs font-semibold text-danger">
-                            Below Blind Tech Floor ({tender.minTechnicalScore}/100)
+                            Below minimum technical score ({tender.minTechnicalScore}/100)
                           </span>
                         )}
                       </div>
 
                       <p className="mt-1.5 text-xs text-muted">
-                        <strong>Technical Dossier:</strong> {bid.technicalSummary}
+                        <strong>Technical offer:</strong> {bid.technicalSummary}
                       </p>
                       <p className="mt-1 font-mono text-[11px] text-muted">
-                        Seal: <span className="text-ink">{shortKey(bid.commitment, 14)}</span> · Slot #{bid.committedSlot}
+                        Seal: <span className="text-ink">{shortKey(bid.commitment, 14)}</span> · simulated slot #
+                        {bid.committedSlot}
                       </p>
                       {bid.disqualificationProposed && (
                         <p className="mt-1.5 rounded-xl bg-gold-soft px-3 py-1.5 text-xs text-amber-950">
                           <strong>
                             {bid.status === "Disqualified"
-                              ? "Disqualified (Issuer + Auditor Co-Signed):"
-                              : "Disqualification Proposed (Awaiting Auditor):"}
+                              ? "Disqualified (issuer + auditor co-signed):"
+                              : "Disqualification proposed (awaiting auditor):"}
                           </strong>{" "}
                           {bid.disqualificationReason}
                         </p>
@@ -930,7 +908,7 @@ export default function TenderRoomPage() {
                     <div className="text-right">
                       {bid.status === "Revealed" && bid.revealedAmount !== undefined ? (
                         <div>
-                          <p className="text-[11px] uppercase tracking-wider text-muted">Verified Price</p>
+                          <p className="text-[11px] uppercase tracking-wider text-muted">Revealed price</p>
                           <p className="num text-2xl font-bold text-ink">
                             {formatMoney(bid.revealedAmount, tender.currency)}
                           </p>
@@ -938,20 +916,20 @@ export default function TenderRoomPage() {
                       ) : (
                         <div className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-paper px-3 py-2 text-xs font-medium text-muted">
                           <EyeOff className="size-3.5" />
-                          Price Blind
+                          Price sealed
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Interactive Per-Bid Controls */}
+                  {/* Per-bid controls */}
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3 text-xs">
                     <div className="flex flex-wrap items-center gap-2">
                       {bid.status === "Committed" &&
                         (phase === "Commit" || phase === "TechnicalReview" || phase === "Reveal") && (
                           <>
                             <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-paper px-2.5 py-1">
-                              <span className="font-semibold text-ink">Tech Score:</span>
+                              <span className="font-semibold text-ink">Technical score:</span>
                               <input
                                 type="number"
                                 min="0"
@@ -965,48 +943,50 @@ export default function TenderRoomPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  runAction(
-                                    `Blind Tech Score Proposed (${scoreDraft}/100)`,
-                                    `Issuer proposed ${scoreDraft}/100 for ${bid.bidderName}. Switch to Auditor to co-sign before Reveal.`,
-                                    () =>
-                                      updateStore((prev) =>
-                                        proposeTechnicalScoreAction(prev, {
-                                          tenderId: tender.id,
-                                          callerPubkey: activeActor.pubkey,
-                                          bidderPubkey: bid.bidder,
-                                          score: Number(scoreDraft),
-                                          evidenceText: scoreNote,
-                                        }),
-                                      ),
+                                  act(
+                                    where,
+                                    {
+                                      title: `Score proposed: ${scoreDraft}/100`,
+                                      detail: `The issuer proposed ${scoreDraft}/100 for ${bid.bidderName}. Switch to the auditor to co-sign before reveal.`,
+                                    },
+                                    (prev) =>
+                                      proposeTechnicalScoreAction(prev, {
+                                        tenderId: tender.id,
+                                        callerPubkey: activeActor.pubkey,
+                                        bidderPubkey: bid.bidder,
+                                        score: Number(scoreDraft),
+                                        evidenceText: scoreNote,
+                                      }),
                                   )
                                 }
                                 className="rounded-lg bg-ink px-2.5 py-1 font-semibold text-white hover:bg-slate-800"
                               >
-                                {phase === "Reveal" ? "Try Post-Reveal Score Rig" : "Issuer: Propose"}
+                                {phase === "Reveal" ? "Try to re-score after prices open" : "Issuer: propose"}
                               </button>
 
                               {bid.techScoreProposed && !bid.techScored && bid.proposedTechScore !== undefined && (
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    runAction(
-                                      `Blind Tech Score Co-Signed (${bid.proposedTechScore}/100)`,
-                                      `Independent Auditor confirmed ${bid.proposedTechScore}/100 while prices remain sealed.`,
-                                      () =>
-                                        updateStore((prev) =>
-                                          confirmTechnicalScoreAction(prev, {
-                                            tenderId: tender.id,
-                                            callerPubkey: activeActor.pubkey,
-                                            bidderPubkey: bid.bidder,
-                                            score: bid.proposedTechScore!,
-                                            evidenceHash: bid.techScoreEvidenceHash ?? "",
-                                          }),
-                                        ),
+                                    act(
+                                      where,
+                                      {
+                                        title: `Score co-signed: ${bid.proposedTechScore}/100`,
+                                        detail: "The auditor confirmed the score while prices are still sealed.",
+                                      },
+                                      (prev) =>
+                                        confirmTechnicalScoreAction(prev, {
+                                          tenderId: tender.id,
+                                          callerPubkey: activeActor.pubkey,
+                                          bidderPubkey: bid.bidder,
+                                          score: bid.proposedTechScore!,
+                                          evidenceHash: bid.techScoreEvidenceHash ?? "",
+                                        }),
                                     )
                                   }
                                   className="rounded-lg bg-brand px-2.5 py-1 font-semibold text-white hover:bg-brand-deep"
                                 >
-                                  Auditor: Co-Sign {bid.proposedTechScore}/100
+                                  Auditor: co-sign {bid.proposedTechScore}/100
                                 </button>
                               )}
                             </div>
@@ -1015,57 +995,59 @@ export default function TenderRoomPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  runAction(
-                                    "Disqualification Proposed (Awaiting Auditor)",
-                                    `Issuer proposed blind disqualification for ${bid.bidderName}. Switch to Auditor to co-sign.`,
-                                    () =>
-                                      updateStore((prev) =>
-                                        proposeDisqualificationAction(prev, {
-                                          tenderId: tender.id,
-                                          callerPubkey: activeActor.pubkey,
-                                          bidderPubkey: bid.bidder,
-                                          reasonText: dqReason,
-                                        }),
-                                      ),
+                                  act(
+                                    where,
+                                    {
+                                      title: "Disqualification proposed (awaiting auditor)",
+                                      detail: `The issuer proposed disqualifying ${bid.bidderName}. Switch to the auditor to confirm.`,
+                                    },
+                                    (prev) =>
+                                      proposeDisqualificationAction(prev, {
+                                        tenderId: tender.id,
+                                        callerPubkey: activeActor.pubkey,
+                                        bidderPubkey: bid.bidder,
+                                        reasonText: dqReason,
+                                      }),
                                   )
                                 }
                                 className="rounded-xl border border-line bg-white px-3 py-1.5 font-semibold text-ink hover:border-amber-400"
                               >
-                                {phase === "Reveal" ? "Try Late Disqualify" : "Propose Disqualify"}
+                                {phase === "Reveal" ? "Try to disqualify after prices open" : "Propose disqualification"}
                               </button>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() =>
-                                  runAction(
-                                    "Blind Disqualification Confirmed by Auditor",
-                                    `${bid.bidderName} barred from Reveal before any financial prices opened.`,
-                                    () =>
-                                      updateStore((prev) =>
-                                        confirmDisqualificationAction(prev, {
-                                          tenderId: tender.id,
-                                          callerPubkey: activeActor.pubkey,
-                                          bidderPubkey: bid.bidder,
-                                          reasonHash: bid.disqualificationReasonHash ?? "",
-                                        }),
-                                      ),
+                                  act(
+                                    where,
+                                    {
+                                      title: "Disqualification confirmed by the auditor",
+                                      detail: `${bid.bidderName} cannot reveal; prices were still sealed.`,
+                                    },
+                                    (prev) =>
+                                      confirmDisqualificationAction(prev, {
+                                        tenderId: tender.id,
+                                        callerPubkey: activeActor.pubkey,
+                                        bidderPubkey: bid.bidder,
+                                        reasonHash: bid.disqualificationReasonHash ?? "",
+                                      }),
                                   )
                                 }
                                 className="rounded-xl bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700"
                               >
-                                Auditor: Confirm Disqualify
+                                Auditor: confirm disqualification
                               </button>
                             )}
                           </>
                         )}
 
-                      {phase === "Reveal" && bid.status === "Committed" && receipt && (
+                      {phase === "Reveal" && bid.status === "Committed" && isOwnBid && receipt && (
                         <div className="flex flex-wrap items-center gap-2">
                           <label className="flex items-center gap-1.5 rounded-xl border border-line bg-paper px-2.5 py-1">
-                            <span className="text-muted">Reveal amount:</span>
+                            <span className="text-muted">Amount to reveal:</span>
                             <input
                               type="number"
-                              value={overrideVal}
+                              value={revealAmount}
                               onChange={(e) =>
                                 setRevealAmountOverride((prev) => ({ ...prev, [bid.bidder]: e.target.value }))
                               }
@@ -1074,12 +1056,23 @@ export default function TenderRoomPage() {
                           </label>
                           <button
                             type="button"
-                            onClick={() => handleRevealForBid(bid, Number(overrideVal))}
+                            onClick={() => handleRevealForBid(bid, revealAmount)}
                             className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-3.5 py-1.5 font-semibold text-white hover:bg-brand-deep"
                           >
-                            <Unlock className="size-3.5" /> Unseal &amp; Verify
+                            <Unlock className="size-3.5" /> Open my seal
                           </button>
+                          <span className="text-[11px] text-muted">Change the amount to watch the seal refuse it.</span>
                         </div>
+                      )}
+
+                      {phase === "Reveal" && bid.status === "Committed" && !isOwnBid && bidderActor && (
+                        <button
+                          type="button"
+                          onClick={() => selectJudgePersona(bidderActor.id)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-brand/40 bg-white px-3 py-1.5 font-semibold text-brand-deep hover:bg-brand-soft"
+                        >
+                          <UserRound className="size-3.5" /> Act as {bidderActor.name} to reveal
+                        </button>
                       )}
 
                       {tender.bondAmount > 0 &&
@@ -1090,13 +1083,13 @@ export default function TenderRoomPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  runAction(
-                                    "Bond Refunded Strictly to Bidder's Wallet",
-                                    `${formatMoney(bid.bondLocked, tender.currency)} returned to ${bid.bidderName}.`,
-                                    () =>
-                                      updateStore((prev) =>
-                                        claimBondAction(prev, { tenderId: tender.id, bidderPubkey: bid.bidder }),
-                                      ),
+                                  act(
+                                    where,
+                                    {
+                                      title: "Bond refunded (simulated)",
+                                      detail: `${formatMoney(bid.bondLocked, tender.currency)} returned to ${bid.bidderName}'s simulator balance.`,
+                                    },
+                                    (prev) => claimBondAction(prev, { tenderId: tender.id, bidderPubkey: bid.bidder }),
                                   )
                                 }
                                 className="inline-flex items-center gap-1.5 rounded-xl bg-brand px-3 py-1.5 font-semibold text-white hover:bg-brand-deep"
@@ -1108,22 +1101,23 @@ export default function TenderRoomPage() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  runAction(
-                                    "Ghost Bidder Slashed!",
-                                    `${bid.bidderName} refused to reveal; ${formatMoney(bid.bondLocked, tender.currency)} bond forfeited.`,
-                                    () =>
-                                      updateStore((prev) =>
-                                        forfeitOrSlashAction(prev, {
-                                          tenderId: tender.id,
-                                          callerPubkey: activeActor.pubkey,
-                                          bidderPubkey: bid.bidder,
-                                        }),
-                                      ),
+                                  act(
+                                    where,
+                                    {
+                                      title: "Unrevealed bid forfeited",
+                                      detail: `${bid.bidderName} never revealed; its ${formatMoney(bid.bondLocked, tender.currency)} simulated bond is burned (nobody receives it).`,
+                                    },
+                                    (prev) =>
+                                      forfeitOrSlashAction(prev, {
+                                        tenderId: tender.id,
+                                        callerPubkey: activeActor.pubkey,
+                                        bidderPubkey: bid.bidder,
+                                      }),
                                   )
                                 }
                                 className="rounded-xl bg-danger px-3 py-1.5 font-semibold text-white hover:bg-red-700"
                               >
-                                Slash Ghost Bond ({formatMoney(bid.bondLocked, tender.currency)})
+                                Burn unrevealed bond ({formatMoney(bid.bondLocked, tender.currency)})
                               </button>
                             )}
                           </>
@@ -1133,22 +1127,20 @@ export default function TenderRoomPage() {
                         <button
                           type="button"
                           onClick={() =>
-                            runAction(
-                              "Ghost Bidder Stamped Forfeited",
-                              `${bid.bidderName} permanently flagged on-chain for failing to reveal.`,
-                              () =>
-                                updateStore((prev) =>
-                                  forfeitOrSlashAction(prev, {
-                                    tenderId: tender.id,
-                                    callerPubkey: activeActor.pubkey,
-                                    bidderPubkey: bid.bidder,
-                                  }),
-                                ),
+                            act(
+                              where,
+                              { title: "Unrevealed bid marked forfeited", detail: `${bid.bidderName} never revealed its bid.` },
+                              (prev) =>
+                                forfeitOrSlashAction(prev, {
+                                  tenderId: tender.id,
+                                  callerPubkey: activeActor.pubkey,
+                                  bidderPubkey: bid.bidder,
+                                }),
                             )
                           }
                           className="rounded-xl bg-danger px-3 py-1.5 font-semibold text-white hover:bg-red-700"
                         >
-                          Mark Unrevealed Ghost Bidder
+                          Mark unrevealed bid as forfeited
                         </button>
                       )}
                     </div>
@@ -1161,10 +1153,12 @@ export default function TenderRoomPage() {
                         }
                         className="inline-flex items-center gap-1 text-muted hover:text-ink"
                       >
-                        <Download className="size-3.5" /> Seal Receipt
+                        <Download className="size-3.5" /> My seal receipt
                       </button>
                     )}
                   </div>
+
+                  <ActionNotice notice={notice} where={where} onDismiss={dismiss} className="mt-3" />
                 </div>
               );
             })}
@@ -1172,19 +1166,22 @@ export default function TenderRoomPage() {
         )}
       </section>
 
-      {/* OECD Collusion Diagnostics */}
+      {/* Red-flag heuristics */}
       <section className="rounded-3xl border border-line bg-card p-6 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand">
-              <Activity className="size-3.5" /> Automated OECD Collusion &amp; Anomaly Diagnostics
+              <Activity className="size-3.5" /> Red-flag heuristics (inspired by the OECD bid-rigging checklist)
             </span>
-            <h2 className="mt-1 text-xl font-semibold text-ink">Procurement Integrity Report</h2>
+            <h2 className="mt-1 text-xl font-semibold text-ink">Price-pattern checks</h2>
+            <p className="mt-1 max-w-2xl text-xs text-muted">
+              Five simple BidSeal checks with our own thresholds. They can hint at collusion but cannot prove or prevent it.
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <div className="rounded-2xl border border-line bg-paper px-4 py-2 text-right">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">OECD Integrity Score</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Heuristic score</p>
               <p className="num text-xl font-semibold text-ink">
                 {integrity.integrityScore} / 100{" "}
                 <span
@@ -1202,29 +1199,31 @@ export default function TenderRoomPage() {
             </div>
             <button
               type="button"
-              onClick={handleExportOcds}
+              onClick={() => handleExportJson("integrity")}
               className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-4 py-3 text-xs font-semibold text-white hover:bg-slate-800"
             >
-              <Download className="size-4" /> Export OCDS 1.1 Bundle
+              <Download className="size-4" /> Export JSON
             </button>
           </div>
         </div>
 
+        <ActionNotice notice={notice} where="integrity" onDismiss={dismiss} className="mt-4" />
+
         <div className="mt-4 grid gap-3 sm:grid-cols-4">
           <div className="rounded-2xl bg-paper p-3.5 text-xs">
-            <p className="text-muted">Eligible / Committed</p>
+            <p className="text-muted">Eligible / sealed</p>
             <p className="num mt-1 text-lg font-semibold text-ink">
               {integrity.stats.eligibleRevealed} / {integrity.stats.totalCommitted}
             </p>
           </div>
           <div className="rounded-2xl bg-paper p-3.5 text-xs">
-            <p className="text-muted">#1 to #2 Price Spread</p>
+            <p className="text-muted">Gap between #1 and #2</p>
             <p className="num mt-1 text-lg font-semibold text-ink">
               {integrity.stats.spreadPct !== null ? `${integrity.stats.spreadPct}%` : "Sealed"}
             </p>
           </div>
           <div className="rounded-2xl bg-paper p-3.5 text-xs">
-            <p className="text-muted">Median Eligible Bid</p>
+            <p className="text-muted">Median eligible bid</p>
             <p className="num mt-1 text-lg font-semibold text-ink">
               {integrity.stats.medianAmount !== null
                 ? formatMoney(Math.round(integrity.stats.medianAmount), tender.currency)
@@ -1233,7 +1232,7 @@ export default function TenderRoomPage() {
           </div>
           <div className="rounded-2xl bg-paper p-3.5 text-xs">
             <p className="text-muted">
-              {tender.mode === "VickreySecondPrice" ? "Vickrey Bidder Surplus" : "Savings vs. Ceiling"}
+              {tender.mode === "VickreySecondPrice" ? "Winning bid minus price paid" : "Below the ceiling by"}
             </p>
             <p className="num mt-1 text-lg font-semibold text-brand-deep">
               {tender.mode === "VickreySecondPrice"
@@ -1264,7 +1263,7 @@ export default function TenderRoomPage() {
                   <code className="mr-2 rounded bg-white/70 px-1.5 py-0.5 font-mono text-[10px]">{flag.code}</code>
                   {flag.title}
                 </p>
-                <span className="text-[11px] opacity-80">{flag.oecdReference}</span>
+                <span className="text-[11px] opacity-80">{flag.inspiredBy}</span>
               </div>
               <p className="mt-1 opacity-90">{flag.detail}</p>
             </div>
@@ -1272,13 +1271,13 @@ export default function TenderRoomPage() {
         </div>
       </section>
 
-      {/* Share Tender QR & Solana Action (Blink) */}
+      {/* Share link & Solana Action (memo only) */}
       <TenderShareBlink tender={tender} />
 
-      {/* Audit Trail */}
+      {/* Simulator event log */}
       <details className="rounded-3xl border border-line bg-card p-6 shadow-xs" open>
         <summary className="cursor-pointer list-none text-lg font-semibold text-ink [&::-webkit-details-marker]:hidden">
-          On-Chain Audit Trail ({tender.auditLog.length} events)
+          Simulator event log ({tender.auditLog.length} events, none of them on Solana)
         </summary>
         <div className="mt-3 space-y-2">
           {[...tender.auditLog].reverse().map((entry) => (
@@ -1287,15 +1286,13 @@ export default function TenderRoomPage() {
               className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-paper px-4 py-2.5 text-xs"
             >
               <div>
-                <span className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-deep border border-line">
+                <span className="rounded border border-line bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-deep">
                   {entry.instruction}
                 </span>{" "}
                 <span className="font-semibold text-ink">{entry.actor}</span>{" "}
                 <span className="text-muted">— {entry.summary}</span>
               </div>
-              <span className="font-mono text-[11px] text-muted">
-                slot #{entry.slot} · tx {entry.txHash.slice(0, 10)}…
-              </span>
+              <span className="font-mono text-[11px] text-muted">simulated slot #{entry.slot}</span>
             </div>
           ))}
         </div>

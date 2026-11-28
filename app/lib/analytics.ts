@@ -1,6 +1,12 @@
 /**
- * Global Procurement Integrity Analytics (OECD Bid-Rigging Red Flags)
- * and Open Contracting Data Standard (OCDS 1.1) Cryptographic Audit Bundle Exporter.
+ * Red-flag heuristics and a JSON audit export for SIMULATOR tenders.
+ *
+ * - `analyzeBidIntegrity`: five simple BidSeal heuristics, inspired by the detection checklist in the
+ *   OECD "Guidelines for Fighting Bid Rigging in Public Procurement" (2009). Thresholds are BidSeal's
+ *   own choices, not OECD rules, and a clean result does not prove there was no collusion.
+ * - `buildAuditBundle`: a JSON record with OCDS-inspired field names. It is NOT a validated Open
+ *   Contracting Data Standard release package. Its SHA-256 covers the tender state only (no export
+ *   time), so the same state always gives the same hash.
  */
 
 import { sha256Hex } from "./crypto";
@@ -14,7 +20,8 @@ export interface IntegrityFlag {
   severity: FlagSeverity;
   title: string;
   detail: string;
-  oecdReference: string;
+  /** What the heuristic is loosely based on (never an official rule number). */
+  inspiredBy: string;
 }
 
 export interface IntegrityReport {
@@ -40,10 +47,7 @@ function computeMedian(sorted: number[]): number | null {
   return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-/**
- * Runs deterministic OECD procurement collusion & anomaly heuristics on a tender.
- * References: OECD Guidelines for Fighting Bid Rigging in Public Procurement (2023).
- */
+/** Runs BidSeal's five deterministic red-flag heuristics on a tender's revealed bids. */
 export function analyzeBidIntegrity(tender: TenderRecord): IntegrityReport {
   const totalCommitted = tender.bids.length;
   const revealedBids = tender.bids.filter((b) => b.status === "Revealed" && b.revealedAmount !== undefined);
@@ -82,12 +86,12 @@ export function analyzeBidIntegrity(tender: TenderRecord): IntegrityReport {
 
   if (revealedBids.length === 0) {
     flags.push({
-      id: "oecd-pending",
+      id: "rf-pending",
       code: "SEALED-PENDING",
       severity: "info",
-      title: "Prices still cryptographically sealed",
-      detail: "OECD statistical anomaly checks activate automatically once Envelope-2 bids reveal.",
-      oecdReference: "Two-Envelope Confidentiality Guard",
+      title: "Prices are still sealed",
+      detail: "The red-flag heuristics run once prices are revealed.",
+      inspiredBy: "Nothing to check yet",
     });
     return {
       integrityScore: 100,
@@ -111,13 +115,13 @@ export function analyzeBidIntegrity(tender: TenderRecord): IntegrityReport {
   if (eligibleBids.length < 3) {
     score -= 18;
     flags.push({
-      id: "oecd-low-comp",
-      code: "OECD-COMP-01",
+      id: "rf-low-comp",
+      code: "RF-COMP-01",
       severity: "warn",
       title: `Low competitive participation (${eligibleBids.length} eligible bid${eligibleBids.length === 1 ? "" : "s"})`,
       detail:
-        "Fewer than 3 compliant bids reduces market price discovery and warrants verification of qualification barriers.",
-      oecdReference: "OECD Checklist §2 — Market Participation",
+        "Fewer than 3 eligible bids gives weak price competition; check whether the requirements kept suppliers out.",
+      inspiredBy: "OECD checklist: fewer bidders than usual",
     });
   }
 
@@ -125,13 +129,13 @@ export function analyzeBidIntegrity(tender: TenderRecord): IntegrityReport {
   if (spreadPct !== null && spreadPct > 20) {
     score -= 20;
     flags.push({
-      id: "oecd-spread",
-      code: "OECD-COVER-02",
+      id: "rf-spread",
+      code: "RF-COVER-02",
       severity: "warn",
       title: `Large #1-to-#2 bid spread (${spreadPct}%)`,
       detail:
-        "A gap exceeding 20% between winning and runner-up bids can indicate cover bidding where rivals submit intentionally non-competitive quotes.",
-      oecdReference: "OECD Red Flag §3.1 — Cover Bidding Spread",
+        "A gap above 20% between the winning and runner-up bids can be a sign of cover bidding (rivals submitting prices meant to lose). BidSeal's 20% threshold is a heuristic.",
+      inspiredBy: "OECD checklist: large gap between the winning bid and the others",
     });
   }
 
@@ -149,13 +153,13 @@ export function analyzeBidIntegrity(tender: TenderRecord): IntegrityReport {
   if (hasTightCluster) {
     score -= 22;
     flags.push({
-      id: "oecd-cluster",
-      code: "OECD-CLUST-03",
+      id: "rf-cluster",
+      code: "RF-CLUST-03",
       severity: "alert",
-      title: "Tight losing-bid clustering detected (≤ 1.5% variance)",
+      title: "Losing bids within 1.5% of each other",
       detail:
-        "Two or more losing bids sit within 1.5% of each other — a classic statistical fingerprint of coordinated cover pricing.",
-      oecdReference: "OECD Red Flag §3.2 — Identical/Clustered Cover Bids",
+        "Two or more losing bids are within 1.5% of each other, which can be a sign of coordinated prices. It can also be normal in a commodity market.",
+      inspiredBy: "OECD checklist: identical or very similar prices",
     });
   }
 
@@ -166,13 +170,13 @@ export function analyzeBidIntegrity(tender: TenderRecord): IntegrityReport {
     if (dropPct > 30) {
       score -= 18;
       flags.push({
-        id: "oecd-predatory",
-        code: "OECD-PRED-04",
+        id: "rf-low-bid",
+        code: "RF-LOW-04",
         severity: "alert",
         title: `Abnormally low bid (${dropPct.toFixed(1)}% below median)`,
         detail:
-          "The lowest bid falls more than 30% under the tender median, risking post-award change-order inflation or delivery failure.",
-        oecdReference: "EU Directive 2014/24 Art. 69 & OECD Abnormally Low Tenders",
+          "The lowest bid is more than 30% below the median eligible bid (BidSeal's threshold). Ask the supplier to explain the price before award.",
+        inspiredBy: "Compare EU Directive 2014/24/EU, Art. 69 (abnormally low tenders)",
       });
     }
   }
@@ -182,25 +186,25 @@ export function analyzeBidIntegrity(tender: TenderRecord): IntegrityReport {
     const pct = Math.round((ghostCount / totalCommitted) * 100);
     score -= 15;
     flags.push({
-      id: "oecd-ghost",
-      code: "OECD-SUPP-05",
+      id: "rf-unrevealed",
+      code: "RF-SUPP-05",
       severity: "warn",
-      title: `Elevated ghost / non-reveal rate (${ghostCount}/${totalCommitted} · ${pct}%)`,
+      title: `Many sealed bids never revealed (${ghostCount}/${totalCommitted} · ${pct}%)`,
       detail:
-        "High unrevealed commitment ratios can indicate bid suppression or probing. Bonded mode slashes every ghost bidder automatically.",
-      oecdReference: "OECD Red Flag §3.3 — Bid Suppression & Withdrawal",
+        "A high share of unrevealed bids can be a sign of bid suppression, or of one company keeping a 'last look' with several sealed bids. In bonded tenders, the bonds of unrevealed bids are burned.",
+      inspiredBy: "OECD checklist: unexpected withdrawals of bids",
     });
   }
 
   if (flags.length === 0) {
     flags.push({
-      id: "oecd-clean",
-      code: "OECD-CLEAN",
+      id: "rf-clean",
+      code: "RF-CLEAN",
       severity: "info",
-      title: "Zero statistical collusion red flags detected",
+      title: "None of the 5 heuristics matched",
       detail:
-        "Healthy bidder count, normal price dispersion, verified blind technical scores, and 150-byte SHA-256 commitments intact.",
-      oecdReference: "OECD Bid-Rigging Diagnostic Pass",
+        "This does not prove there was no collusion: cartels can agree prices before bidding and still pass these checks.",
+      inspiredBy: "BidSeal heuristics",
     });
   }
 
@@ -225,12 +229,19 @@ export function analyzeBidIntegrity(tender: TenderRecord): IntegrityReport {
   };
 }
 
-export interface OcdsAuditBundle {
-  ocdsVersion: "1.1.5";
+export interface AuditBundle {
+  format: "bidseal-audit-bundle-v1";
+  /** Plain statement of what this file is and is not. */
+  note: string;
+  /** Always "simulator": these records come from the in-browser simulator, not from Solana. */
+  source: "simulator";
+  /** OCDS-style identifier field; the value uses no registered OCDS prefix. */
   ocid: string;
-  publishedDate: string;
+  /** Latest simulated event time (unix seconds) in this tender's log. */
+  simulatedRecordTime: number;
   protocol: "BidSeal";
-  programId: string;
+  /** The program whose rules the simulator mirrors. Nothing in this bundle is on-chain. */
+  rulesFromProgramId: string;
   commitmentSpec: "SHA-256('BIDSEAL_BID_V1' || tender || bidder || amount_u64_le || proposal_hash || salt)";
   tender: {
     id: string;
@@ -254,8 +265,8 @@ export interface OcdsAuditBundle {
     committedSlot: number;
     commitmentHash: string;
     technicalHash: string;
-    blindTechScore: number | null;
-    techScoreDualSigned: boolean;
+    techScore: number | null;
+    techScoreCoSigned: boolean;
     revealedAmount: number | null;
     meetsBounds: boolean | null;
     meetsTechScore: boolean | null;
@@ -270,21 +281,25 @@ export interface OcdsAuditBundle {
     winningSlot: number | null;
     winningProposalHash: string | null;
   };
-  oecdIntegrityReport: IntegrityReport;
-  auditTrailCount: number;
-  auditTrail: TenderRecord["auditLog"];
+  redFlagReport: IntegrityReport;
+  eventCount: number;
+  events: TenderRecord["auditLog"];
+  /** SHA-256 of this JSON without the `bundleSha256` field. */
   bundleSha256: string;
 }
 
-/** Builds a self-verifying OCDS 1.1.5 cryptographic audit package for any tender. */
-export function buildOcdsAuditBundle(tender: TenderRecord): OcdsAuditBundle {
+/** Builds a deterministic JSON audit record (OCDS-inspired field names) for a simulator tender. */
+export function buildAuditBundle(tender: TenderRecord): AuditBundle {
   const report = analyzeBidIntegrity(tender);
+  const simulatedRecordTime = tender.auditLog.reduce((max, e) => Math.max(max, e.timestamp), 0);
   const payload = {
-    ocdsVersion: "1.1.5" as const,
-    ocid: `ocds-bidseal-${tender.address.slice(0, 12).toLowerCase()}-${tender.tenderId}`,
-    publishedDate: new Date().toISOString(),
+    format: "bidseal-audit-bundle-v1" as const,
+    note: "Simulator record with OCDS-inspired field names. Not a validated OCDS release package and not read from Solana.",
+    source: "simulator" as const,
+    ocid: `bidseal-sim-${tender.address.slice(0, 12).toLowerCase()}-${tender.tenderId}`,
+    simulatedRecordTime,
     protocol: "BidSeal" as const,
-    programId: BIDSEAL_PROGRAM_ID,
+    rulesFromProgramId: BIDSEAL_PROGRAM_ID,
     commitmentSpec:
       "SHA-256('BIDSEAL_BID_V1' || tender || bidder || amount_u64_le || proposal_hash || salt)" as const,
     tender: {
@@ -309,8 +324,8 @@ export function buildOcdsAuditBundle(tender: TenderRecord): OcdsAuditBundle {
       committedSlot: b.committedSlot,
       commitmentHash: b.commitment,
       technicalHash: b.technicalHash,
-      blindTechScore: b.techScored ? (b.techScore ?? null) : null,
-      techScoreDualSigned: b.techScored,
+      techScore: b.techScored ? (b.techScore ?? null) : null,
+      techScoreCoSigned: b.techScored,
       revealedAmount: b.status === "Revealed" ? (b.revealedAmount ?? null) : null,
       meetsBounds: b.meetsBounds ?? null,
       meetsTechScore: b.meetsTechScore ?? null,
@@ -325,9 +340,9 @@ export function buildOcdsAuditBundle(tender: TenderRecord): OcdsAuditBundle {
       winningSlot: tender.winningSlot ?? null,
       winningProposalHash: tender.winningProposalHash ?? null,
     },
-    oecdIntegrityReport: report,
-    auditTrailCount: tender.auditLog.length,
-    auditTrail: tender.auditLog,
+    redFlagReport: report,
+    eventCount: tender.auditLog.length,
+    events: tender.auditLog,
   };
 
   const bundleSha256 = sha256Hex(JSON.stringify(payload));

@@ -1,10 +1,12 @@
 //! Envelope 2 public reveal: verifies the bidder's 150-byte SHA-256 commitment,
 //! enforces price bounds + locked blind technical threshold, and updates the
-//! order-invariant leader, runner-up, and Vickrey clearing price on-chain.
+//! order-invariant leader, runner-up, and Vickrey clearing price.
 //!
-//! Supports both self-custody wallet bidders (`signer == bidder`) and Pollar Google
-//! managed bidders (`bid.managed && signer == tender.relayer`, still strictly bound
-//! to the bidder's 150-byte SHA-256 preimage so nobody can ever alter or forge a bid).
+//! Permissionless (fix S2a): `signer` is only the fee payer. The preimage
+//! `("BIDSEAL_BID_V1", tender, bidder, amount, proposal_hash, salt)` already binds the
+//! bid to its tender and bidder, so whoever holds the bidder's receipt can open the bid,
+//! and only exactly as it was committed. A relayer that goes silent can therefore no
+//! longer strand a managed (Google) bid: the bidder or any helper can reveal it.
 
 use anchor_lang::prelude::*;
 
@@ -21,6 +23,7 @@ use crate::{
 
 #[derive(Accounts)]
 pub struct RevealBid<'info> {
+    /// Any account (fee payer). Not checked against the bidder: the sealed preimage is the authorization.
     pub signer: Signer<'info>,
 
     /// CHECK: Validated via `bid.bidder` (`has_one = bidder`).
@@ -51,16 +54,7 @@ pub fn handle_reveal_bid(
 ) -> Result<()> {
     let tender = &mut ctx.accounts.tender;
     let bid = &mut ctx.accounts.bid;
-    let signer_key = ctx.accounts.signer.key();
     let now = Clock::get()?.unix_timestamp;
-
-    let authorized = if bid.managed {
-        signer_key == bid.bidder
-            || (tender.relayer != Pubkey::default() && signer_key == tender.relayer)
-    } else {
-        signer_key == bid.bidder
-    };
-    require!(authorized, BidSealError::UnauthorizedRevealSigner);
 
     require!(tender.status == TenderStatus::Active, BidSealError::TenderNotActive);
     require!(now >= tender.reveal_start, BidSealError::RevealNotOpen);
@@ -79,8 +73,12 @@ pub fn handle_reveal_bid(
     require!(expected == bid.commitment, BidSealError::CommitmentMismatch);
 
     let meets_bounds = amount_meets_bounds(amount, tender.min_amount, tender.max_amount);
+    // S1: exclusion needs both officials. Only a score co-signed by the issuer AND the auditor
+    // below the floor excludes a bid; an unscored or one-signature bid stays eligible, so
+    // neither official can exclude a bidder alone by withholding a signature.
     let meets_tech_score = tender.min_technical_score == 0
-        || (bid.tech_scored && bid.tech_score >= tender.min_technical_score);
+        || !bid.tech_scored
+        || bid.tech_score >= tender.min_technical_score;
 
     bid.status = BidStatus::Revealed;
     bid.revealed_amount = amount;

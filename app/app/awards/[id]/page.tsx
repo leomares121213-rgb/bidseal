@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Award, CheckCircle2, Download, Lock, Printer } from "lucide-react";
-import { analyzeBidIntegrity, buildOcdsAuditBundle } from "@/lib/analytics";
+import { analyzeBidIntegrity, buildAuditBundle } from "@/lib/analytics";
 import { bidModeLabel, formatMoney, shortKey } from "@/lib/crypto";
 import { BIDSEAL_PROGRAM_ID } from "@/lib/engine";
 import { createQrSvgDataUrl } from "@/lib/qr";
@@ -22,7 +22,7 @@ function downloadJson(filename: string, data: unknown) {
 
 export default function PrintableAwardCertificatePage() {
   const params = useParams<{ id: string }>();
-  const { store } = useBidSeal();
+  const { store, hydrated } = useBidSeal();
   const [origin, setOrigin] = useState("");
 
   useEffect(() => {
@@ -33,15 +33,15 @@ export default function PrintableAwardCertificatePage() {
   if (!tender) {
     return (
       <div className="rounded-3xl border border-line bg-card p-8 text-center">
-        <p className="text-lg font-semibold">Certificate not found</p>
+        <p className="text-lg font-semibold">{hydrated ? "Certificate not found" : "Loading simulator…"}</p>
         <Link href="/awards" className="mt-4 inline-block text-sm font-semibold text-brand hover:underline">
-          ← Back to Verified Awards
+          ← Back to awards
         </Link>
       </div>
     );
   }
 
-  const bundle = buildOcdsAuditBundle(tender);
+  const bundle = buildAuditBundle(tender);
   const report = analyzeBidIntegrity(tender);
   const verifyUrl = origin ? `${origin}/tender/${tender.id}` : `/tender/${tender.id}`;
   const qrDataUrl = createQrSvgDataUrl(verifyUrl, 4, 2);
@@ -56,28 +56,28 @@ export default function PrintableAwardCertificatePage() {
       {/* Top Action Bar (hidden when printing to PDF) */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <Link href="/awards" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline">
-          <ArrowLeft className="size-4" /> All Verified Awards
+          <ArrowLeft className="size-4" /> All awards
         </Link>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => downloadJson(`ocds-certificate-tender-${tender.id}.json`, bundle)}
+            onClick={() => downloadJson(`bidseal-simulator-tender-${tender.id}.json`, bundle)}
             className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink hover:border-slate-400"
           >
-            <Download className="size-3.5 text-brand" /> Download OCDS 1.1.5 JSON
+            <Download className="size-3.5 text-brand" /> Download JSON (OCDS-inspired)
           </button>
           <button
             type="button"
             onClick={() => window.print()}
             className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
           >
-            <Printer className="size-3.5 text-emerald-400" /> Print / Save Official PDF
+            <Printer className="size-3.5 text-emerald-400" /> Print / save as PDF
           </button>
         </div>
       </div>
 
-      {/* Printable Official Certificate Sheet */}
+      {/* Printable certificate (simulator record) */}
       <article className="rounded-3xl border-2 border-slate-900 bg-white p-8 shadow-sm print:rounded-none print:border print:p-6 print:shadow-none sm:p-10">
         {/* Certificate Header */}
         <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-slate-900 pb-6">
@@ -87,13 +87,14 @@ export default function PrintableAwardCertificatePage() {
             </span>
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-brand-deep">
-                BidSeal Cryptographic Audit Certificate
+                BidSeal printable certificate
               </p>
-              <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-slate-950">
-                Official Sealed-Bid Procurement Record
-              </h1>
+              <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-slate-950">Sealed-bid tender record</h1>
               <p className="font-mono text-[11px] text-slate-600">
-                OCDS ID: {bundle.ocid} · Solana Program {BIDSEAL_PROGRAM_ID}
+                Record {bundle.ocid} · rules from program {BIDSEAL_PROGRAM_ID}
+              </p>
+              <p className="mt-1 text-[11px] font-semibold text-amber-800">
+                Simulator record: computed in a web browser, not read from Solana. Not an official document.
               </p>
             </div>
           </div>
@@ -101,7 +102,7 @@ export default function PrintableAwardCertificatePage() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={qrDataUrl}
-            alt="Public verification QR"
+            alt="QR code linking to this tender in the simulator"
             className="size-24 rounded-xl border border-line bg-white p-1"
           />
         </div>
@@ -112,14 +113,14 @@ export default function PrintableAwardCertificatePage() {
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Tender Identification</p>
             <p className="mt-1 text-base font-bold text-ink">{tender.title}</p>
             <p className="mt-1 text-muted">{bidModeLabel(tender.mode)}</p>
-            <p className="mt-2 font-mono text-[11px] text-ink">Tender PDA: {tender.address}</p>
+            <p className="mt-2 font-mono text-[11px] text-ink">Simulated tender address: {tender.address}</p>
           </div>
 
           <div className="rounded-2xl border border-line bg-paper/70 p-4">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Dual-Key Governance</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted">Issuer and auditor</p>
             <p className="mt-1 font-semibold text-ink">Issuer: {tender.issuerName}</p>
             <p className="font-mono text-[10px] text-muted">{tender.issuer}</p>
-            <p className="mt-2 font-semibold text-ink">Independent Auditor: {tender.auditorName}</p>
+            <p className="mt-2 font-semibold text-ink">Auditor: {tender.auditorName}</p>
             <p className="font-mono text-[10px] text-muted">{tender.auditor}</p>
           </div>
         </div>
@@ -127,29 +128,29 @@ export default function PrintableAwardCertificatePage() {
         {/* Frozen Requirements Hash */}
         <div className="mt-4 rounded-2xl border border-line bg-paper/70 p-4 text-xs">
           <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-            Frozen Pre-Bid Specification Fingerprint (SHA-256)
+            Specification fingerprint (SHA-256)
           </p>
           <code className="mt-1 block break-all font-mono text-xs font-semibold text-brand-deep">
             {tender.requirementsHash}
           </code>
         </div>
 
-        {/* Official Award Outcome */}
+        {/* Award outcome */}
         {tender.hasWinner ? (
           <div className="mt-6 rounded-2xl border-2 border-brand bg-brand-soft/45 p-5">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-brand-deep">
-                  <CheckCircle2 className="size-4" /> Deterministic On-Chain Award
+                  <CheckCircle2 className="size-4" /> Award computed by BidSeal&apos;s rules
                 </span>
                 <p className="mt-1 text-xl font-bold text-slate-950">{tender.winnerName}</p>
                 <p className="font-mono text-xs text-slate-600">
-                  Winner Pubkey: {tender.winner} · Commit Slot #{tender.winningSlot}
+                  Winner address: {tender.winner} · simulated commit slot #{tender.winningSlot}
                 </p>
               </div>
               <div className="text-right">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-deep">
-                  {tender.mode === "VickreySecondPrice" ? "Vickrey Clearing Award" : "Verified Award Price"}
+                  {tender.mode === "VickreySecondPrice" ? "Price paid (second-highest valid bid)" : "Winning bid"}
                 </p>
                 <p className="num text-3xl font-bold text-slate-950">
                   {formatMoney(awardAmount, tender.currency)}
@@ -159,23 +160,23 @@ export default function PrintableAwardCertificatePage() {
           </div>
         ) : (
           <div className="mt-6 rounded-2xl border border-line bg-paper p-5 text-xs font-semibold text-muted">
-            No eligible winner recorded yet (status: {tender.status}).
+            No eligible winner (status: {tender.status}).
           </div>
         )}
 
         {/* Sealed Commitments Ledger */}
         <div className="mt-6">
           <h2 className="text-sm font-bold uppercase tracking-wider text-ink">
-            Complete Sealed-Bid &amp; Blind Evaluation Ledger ({tender.bids.length} Submissions)
+            All sealed bids and technical scores ({tender.bids.length})
           </h2>
           <div className="mt-2 overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-300 text-muted">
                   <th className="py-2 pr-3 font-semibold">Supplier</th>
-                  <th className="px-3 py-2 font-semibold">150-Byte Commitment</th>
-                  <th className="px-3 py-2 font-semibold">Blind Tech</th>
-                  <th className="px-3 py-2 font-semibold">Revealed Price</th>
+                  <th className="px-3 py-2 font-semibold">Commitment</th>
+                  <th className="px-3 py-2 font-semibold">Technical score</th>
+                  <th className="px-3 py-2 font-semibold">Revealed price</th>
                   <th className="py-2 pl-3 font-semibold">Status</th>
                 </tr>
               </thead>
@@ -215,17 +216,17 @@ export default function PrintableAwardCertificatePage() {
           </div>
         </div>
 
-        {/* OECD Integrity + Certificate SHA-256 Digest Footer */}
+        {/* Heuristic score + JSON hash footer */}
         <div className="mt-6 grid gap-3 border-t-2 border-slate-900 pt-5 text-xs sm:grid-cols-[auto_1fr] sm:items-center">
           <div className="rounded-xl bg-slate-950 px-4 py-2.5 text-white">
-            <p className="text-[10px] uppercase tracking-wider text-emerald-400">OECD Integrity Score</p>
+            <p className="text-[10px] uppercase tracking-wider text-emerald-400">Red-flag heuristic score</p>
             <p className="num text-lg font-bold">
               {report.integrityScore} / 100 ({report.riskLevel} RISK)
             </p>
           </div>
           <div className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-wider text-muted">
-              OCDS 1.1.5 Self-Verifying Bundle SHA-256 Digest
+              SHA-256 of the JSON record (same tender state, same hash)
             </p>
             <code className="mt-0.5 block break-all font-mono text-[11px] font-semibold text-ink">
               {bundle.bundleSha256}

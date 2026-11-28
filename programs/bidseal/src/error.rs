@@ -128,6 +128,21 @@ pub enum BidSealError {
     #[msg("Bidder's personal deposit box does not hold the required refundable bid bond yet.")]
     BondBoxInsufficient,
 
+    // No longer returned: `reveal_bid` is permissionless (the sealed preimage binds the
+    // bidder). Kept so that every later error code keeps its number.
     #[msg("Only the bidder (or the authorized relayer for a managed Google account) can reveal this bid.")]
     UnauthorizedRevealSigner,
+
+    // ---- Codes added by the pre-deploy security fixes (appended; never reorder) ----
+    #[msg("This bid's technical score was already co-signed by the issuer and the auditor; it is final.")]
+    TechnicalScoreAlreadyConfirmed,
+
+    #[msg("Each phase (commit, blind review, reveal) must last at least 60 seconds and at most 30 days.")]
+    InvalidWindowLength,
+
+    #[msg("Bid bonds must use the program's supported bond mint (devnet USDC).")]
+    UnsupportedBondMint,
+
+    #[msg("This bidder already has a sealed bid in this tender.")]
+    BidAlreadyCommitted,
 }

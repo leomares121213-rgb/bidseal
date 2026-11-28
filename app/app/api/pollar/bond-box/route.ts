@@ -13,9 +13,9 @@ function deriveAta(owner: PublicKey, mint: PublicKey): PublicKey {
 }
 
 /**
- * Computes the deterministic per-bidder Pollar deposit box PDA `["bond_box", tender, bidder]`
- * and its USDC Associated Token Account address so `Pollar.sendPayment()` can fund the bond
- * gaslessly without trusting any server wallet.
+ * Address math only: computes the per-bidder deposit box PDA `["bond_box", tender, bidder]` and its
+ * USDC associated token account. It moves no funds. The app does NOT pay into bond boxes (Pollar
+ * payments are disabled while Google sign-in is a preview; see components/PollarLayer.tsx).
  */
 export async function POST(req: NextRequest) {
   try {

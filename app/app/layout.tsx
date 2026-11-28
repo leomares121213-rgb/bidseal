@@ -6,11 +6,18 @@ import { Providers } from "@/components/Providers";
 import { config } from "@/lib/config";
 import "./globals.css";
 
+// Absolute URL for og:image and friends: explicit env first, then Vercel's production domain.
+const siteUrl =
+  process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : config.appUrl);
+
+const programExplorerUrl = `https://explorer.solana.com/address/${config.programId}?cluster=devnet`;
+
 export const metadata: Metadata = {
-  metadataBase: new URL(config.appUrl),
-  title: "BidSeal — Sealed-Bid Procurement & Vickrey Auctions on Solana",
+  metadataBase: new URL(siteUrl),
+  title: "BidSeal — Sealed-bid tenders on Solana",
   description:
-    "Sign in with Google via Pollar or connect Phantom to publish and bid on tamper-proof two-envelope tenders and Vickrey auctions on Solana.",
+    "Sealed-bid tenders and auctions: prices are sealed in the browser and technical scores are co-signed before any price opens. A live devnet flow with Phantom, plus an in-browser simulator.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
@@ -23,30 +30,37 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <footer className="no-print mt-16 border-t border-line bg-white py-8 text-xs text-muted">
             <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4">
               <div className="space-y-1">
-                <p className="font-semibold text-ink">
-                  BidSeal v2.0 · Cryptographic Procurement &amp; Vickrey Auctions on Solana
-                </p>
+                <p className="font-semibold text-ink">BidSeal · sealed-bid tenders and auctions on Solana</p>
                 <p>
-                  Program ID{" "}
-                  <code className="rounded bg-paper px-1.5 py-0.5 font-mono text-[11px] text-ink">
-                    756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb
-                  </code>{" "}
-                  · Google Onboarding &amp; Gasless USDC via <strong className="text-ink">Pollar 0.12.0</strong>
+                  Program ID (devnet){" "}
+                  <a
+                    href={programExplorerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="rounded bg-paper px-1.5 py-0.5 font-mono text-[11px] text-ink hover:underline"
+                  >
+                    {config.programId}
+                  </a>{" "}
+                  · Most pages are an in-browser simulator; the Live devnet page sends real devnet transactions. Google
+                  sign-in via Pollar is a preview.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-4 font-medium">
+                <Link href="/devnet" className="hover:text-ink">
+                  Live devnet
+                </Link>
                 <Link href="/workspace" className="hover:text-ink">
                   Workspace
                 </Link>
                 <Link href="/awards" className="hover:text-ink">
-                  Verified Awards
+                  Awards
                 </Link>
                 <Link href="/cheat" className="hover:text-ink">
-                  12-Attack Proof
+                  Attack tests
                 </Link>
                 <Link href="/verify" className="hover:text-ink">
-                  Seal Verifier
+                  Seal verifier
                 </Link>
                 <a href="/actions.json" target="_blank" rel="noopener noreferrer" className="hover:text-ink">
                   actions.json

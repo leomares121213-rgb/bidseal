@@ -13,17 +13,18 @@ import {
   Users,
 } from "lucide-react";
 import { AuthModal, GoogleLogo } from "./AuthModal";
-import { pollarConfigured } from "@/lib/config";
+import { SIMULATOR_LABEL } from "./SimulatorNotice";
 import { shortKey } from "@/lib/crypto";
 import { useAuthSession } from "@/lib/session";
 import { useBidSeal } from "@/lib/store-context";
 
 const NAV_LINKS = [
-  { href: "/", label: "Tenders" },
+  { href: "/devnet", label: "Live devnet" },
+  { href: "/", label: "Simulator" },
   { href: "/workspace", label: "Workspace" },
   { href: "/awards", label: "Awards" },
   { href: "/new", label: "Publish" },
-  { href: "/cheat", label: "Security (12)" },
+  { href: "/cheat", label: "Attack tests" },
   { href: "/verify", label: "Verifier" },
 ];
 
@@ -32,6 +33,7 @@ export function NavBar() {
   const { store, activeActor, resetDemo } = useBidSeal();
   const { auth, openLoginModal, selectJudgePersona, claimTestUsdc, signOut } = useAuthSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const onDevnet = pathname.startsWith("/devnet");
 
   // Count pending blind scores / disqualifications awaiting Auditor co-signature
   const pendingAuditorItems = store.tenders.reduce(
@@ -47,20 +49,30 @@ export function NavBar() {
 
   return (
     <>
-      {/* Persistent Honest Mode Strip (Astra UX Rule #1) */}
+      {/* Persistent mode strip: says plainly whether this page touches Solana */}
       <div className="no-print border-b border-slate-800 bg-slate-950 px-4 py-1.5 text-center text-[11px] text-slate-300">
-        <span className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
-            <span className="size-1.5 rounded-full bg-emerald-400" />
-            {pollarConfigured ? "Solana Devnet · Pollar Test Mode" : "Interactive Preview · Solana Devnet Spec"}
+        {onDevnet ? (
+          <span className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-400">
+              <span className="size-1.5 rounded-full bg-emerald-400" />
+              Live on Solana devnet
+            </span>
+            <span className="text-slate-500">·</span>
+            <span>Transactions are signed in your Phantom wallet. Devnet SOL has no monetary value.</span>
           </span>
-          <span className="text-slate-500">·</span>
-          <span>Test USDC carries no real monetary value.</span>
-          <span className="hidden text-slate-500 sm:inline">·</span>
-          <span className="hidden sm:inline">
-            Google sign-in &amp; gasless bid bonds powered by <strong className="text-white">Pollar 0.12.0</strong>
+        ) : (
+          <span className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-amber-300">
+              <span className="size-1.5 rounded-full bg-amber-300" />
+              {SIMULATOR_LABEL}
+            </span>
+            <span className="hidden text-slate-500 sm:inline">·</span>
+            <span className="hidden sm:inline">Balances and USDC are simulated. Google sign-in is a preview.</span>
+            <Link href="/devnet" className="font-semibold text-emerald-400 hover:underline">
+              Try the live devnet flow →
+            </Link>
           </span>
-        </span>
+        )}
       </div>
 
       <header className="no-print sticky top-0 z-30 border-b border-line bg-white/95 backdrop-blur-md">
@@ -77,7 +89,7 @@ export function NavBar() {
                     v2
                   </span>
                 </div>
-                <p className="hidden text-[11px] text-muted sm:block">Tamper-proof procurement &amp; Vickrey auctions</p>
+                <p className="hidden text-[11px] text-muted sm:block">Sealed-bid tenders and auctions on Solana</p>
               </div>
             </Link>
 
@@ -117,15 +129,14 @@ export function NavBar() {
                   onClick={openLoginModal}
                   className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-ink px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-slate-800"
                 >
-                  <span className="grid size-5 place-items-center rounded bg-white">
-                    <GoogleLogo className="size-3.5" />
-                  </span>
-                  <span>Sign in with Google</span>
+                  <Users className="size-4" />
+                  <span>Sign in</span>
                 </button>
                 <button
                   type="button"
                   onClick={resetDemo}
-                  title="Reset demo state"
+                  title="Reset the simulator"
+                  aria-label="Reset the simulator"
                   className="inline-flex min-h-10 items-center gap-1 rounded-xl border border-line bg-white px-2.5 py-2 text-xs font-medium text-muted hover:border-slate-400 hover:text-ink"
                 >
                   <RotateCcw className="size-3.5" />
@@ -139,11 +150,11 @@ export function NavBar() {
                     onClick={() => claimTestUsdc(1_500)}
                     className="hidden items-center gap-1 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 text-xs font-semibold text-brand-deep hover:bg-emerald-100 sm:inline-flex"
                   >
-                    <Coins className="size-3.5" /> Get Free Test USDC
+                    <Coins className="size-3.5" /> Add simulated USDC
                   </button>
                 ) : (
                   <span className="num hidden rounded-xl border border-line bg-paper px-3 py-2 text-xs font-semibold text-ink sm:inline-block">
-                    {activeActor.usdcBalance.toLocaleString("en-US")} USDC
+                    {activeActor.usdcBalance.toLocaleString("en-US")} sim USDC
                   </span>
                 )}
 
@@ -173,10 +184,10 @@ export function NavBar() {
                       <p className="mt-1 font-mono text-[10px] text-slate-500">
                         Solana: {shortKey(auth.address, 6)} ·{" "}
                         {auth.method === "pollar"
-                          ? "Pollar Gasless"
+                          ? "Google preview"
                           : auth.method === "phantom"
                             ? "Phantom"
-                            : "Demo Persona"}
+                            : "Simulator persona"}
                       </p>
                     </div>
 
@@ -186,7 +197,7 @@ export function NavBar() {
                         onClick={() => setMenuOpen(false)}
                         className="flex items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-ink hover:bg-paper"
                       >
-                        <LayoutDashboard className="size-3.5 text-brand" /> My Workspace &amp; Vaulted Receipts
+                        <LayoutDashboard className="size-3.5 text-brand" /> My workspace &amp; seal receipts
                       </Link>
                       <button
                         type="button"
@@ -196,7 +207,7 @@ export function NavBar() {
                         }}
                         className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left font-medium text-ink hover:bg-paper"
                       >
-                        <Coins className="size-3.5 text-brand" /> Faucet: +1,500 Test USDC
+                        <Coins className="size-3.5 text-brand" /> +1,500 simulated USDC (not real)
                       </button>
                       <button
                         type="button"
@@ -206,13 +217,13 @@ export function NavBar() {
                         }}
                         className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left font-medium text-ink hover:bg-paper"
                       >
-                        <Users className="size-3.5 text-brand" /> Switch Account / Judge Persona…
+                        <Users className="size-3.5 text-brand" /> Switch account or persona…
                       </button>
                     </div>
 
                     <div className="mt-2 border-t border-line pt-2">
                       <p className="px-2 text-[10px] font-semibold uppercase tracking-wider text-muted">
-                        Quick Role Switch
+                        Simulator personas
                       </p>
                       <div className="mt-1 grid grid-cols-2 gap-1">
                         {store.actors.slice(1, 5).map((a) => (
@@ -244,7 +255,7 @@ export function NavBar() {
                         }}
                         className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-muted hover:bg-paper hover:text-ink"
                       >
-                        <RotateCcw className="size-3.5" /> Reset Demo
+                        <RotateCcw className="size-3.5" /> Reset simulator
                       </button>
                       <button
                         type="button"

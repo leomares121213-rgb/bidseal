@@ -14,8 +14,8 @@ import {
 } from "./engine";
 import { computeBidCommitmentHex, sha256Hex } from "./crypto";
 
-describe("BidSeal local protocol engine", () => {
-  it("blocks all 12 real-world procurement, auction & Pollar custody attacks with exact Anchor error codes", () => {
+describe("BidSeal simulator engine (in-browser model of programs/bidseal)", () => {
+  it("refuses all 12 simulated rigging attempts with the program's custom error codes", () => {
     const results = runAdversarialCheatSuite();
     expect(results).toHaveLength(12);
     for (const r of results) {
@@ -24,7 +24,7 @@ describe("BidSeal local protocol engine", () => {
     }
   });
 
-  it("enforces blind Envelope-1 technical scoring floor (>= 75) and prevents low-quality lowball win", () => {
+  it("a co-signed score below the 75 floor excludes the lowball bid; scores lock at reveal", () => {
     let store = createInitialStore();
     const auditor = store.actors.find((a) => a.id === "auditor")!;
     const va = store.actors.find((a) => a.id === "vendor_a")!;
@@ -83,7 +83,7 @@ describe("BidSeal local protocol engine", () => {
     expect(finalT1.eligibleRevealedCount).toBe(2);
   });
 
-  it("runs a bonded Vickrey second-price auction, clears at #2 bid, refunds honest bidders, and slashes ghost", () => {
+  it("runs a bonded Vickrey auction: clears at the #2 bid, refunds revealers, burns the unrevealed bond", () => {
     let store = createInitialStore();
     const issuer = store.actors.find((a) => a.id === "issuer")!;
     const auditor = store.actors.find((a) => a.id === "auditor")!;
@@ -143,13 +143,13 @@ describe("BidSeal local protocol engine", () => {
     expect(done.runnerUpAmount).toBe(120_000);
     expect(done.clearingAmount).toBe(120_000); // Vickrey second price!
 
-    // Honest revealers reclaim 200 USDC; ghost bidder slashed 200 USDC to issuer
+    // Revealers reclaim their 200 USDC; the unrevealed bond is burned (the program no longer pays it to the issuer)
     store = claimBondAction(store, { tenderId: tid, bidderPubkey: va.pubkey });
     store = claimBondAction(store, { tenderId: tid, bidderPubkey: vb.pubkey });
     store = forfeitOrSlashAction(store, { tenderId: tid, callerPubkey: auditor.pubkey, bidderPubkey: vg.pubkey });
 
     expect(store.actors.find((a) => a.id === "vendor_a")!.usdcBalance).toBe(vaBefore);
-    expect(store.actors.find((a) => a.id === "issuer")!.usdcBalance).toBe(issuerBefore + 200);
+    expect(store.actors.find((a) => a.id === "issuer")!.usdcBalance).toBe(issuerBefore);
     expect(store.tenders.find((t) => t.id === tid)!.vaultBalance).toBe(0);
   });
 });

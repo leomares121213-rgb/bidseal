@@ -1,53 +1,45 @@
-# BidSeal — Hackathon Submission Copy & Track Notes
+# BidSeal — submission copy
 
-Ready-to-paste copy for the **Dev3pack Global Hackathon** submission portal across the **Main Track**, **Pollar Bounty Track (350 / 150 USDC)**, and **DeFi / Institutional Payments Track**.
+Copy for the Dev3pack Global Hackathon form. Every claim here should match the README; if you change one, change both.
 
----
+## Basics
 
-## 1. Project Metadata
+- **Project name:** BidSeal
+- **Tagline (59 characters):** Tenders with sealed prices and scores locked before opening
+- **One-liner:** Sealed-bid tenders on Solana: nobody can read a price on-chain before its bidder reveals it, or change a technical score once prices open.
+- **Live app:** {{LIVE_URL}} (live devnet flow: {{LIVE_URL}}/devnet)
+- **Program (devnet):** `756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb` · https://explorer.solana.com/address/756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb?cluster=devnet
+- **Example transactions:** Completed two-envelope tender https://explorer.solana.com/address/6LCZ7dvVZ9jWBgwD3YxhpixzFZb8BZYGjKs9ZZ8z3pS5?cluster=devnet (finalize tx: https://explorer.solana.com/tx/2YcPsrHjKMdL2c6G8njCbJCGKtgCV3zTA9Jd4Cq54bnRnqwxKS1dKDRawk9au5sss3EaXJUfVCZ3xHdNMT7zPtjN?cluster=devnet); open tenders for judges: https://explorer.solana.com/address/6tmS5FbQtPb69dcjRXxtgtdvSVBvnN5xY5aq7BxtQESh?cluster=devnet and https://explorer.solana.com/address/9EfeYtBDjc4SYYqt1VaWXbGDU127tqWsTkbbEmWS5QMh?cluster=devnet (all 20+ tx links in `docs/PROOF.md`)
+- **Video:** {{VIDEO_URL}}
+- **Code:** {{REPO_URL}}
 
-- **Project Name:** BidSeal
-- **One-Line Pitch (114 chars):** Tamper-proof sealed-bid procurement & Nobel Vickrey auctions on Solana with Google Sign-In & gasless USDC bonds.
-- **Solana Program ID:** `756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb` (Anchor `1.1.2`, 16 instructions)
-- **Pollar SDK Version:** `@pollar/react@0.12.0` + `@pollar/core@0.12.0` + Server API `/v3`
+## Description (about 220 words)
 
----
+In a tender, two classic ways to steer a contract are leaking rivals' prices before the deadline and quietly changing technical scores once prices are known. BidSeal blocks both with a Solana program.
 
-## 2. Main Submission Description (~275 Words)
+Each bidder's browser seals the price with SHA-256 and a random 256-bit salt, so only a 32-byte fingerprint is published. While prices are sealed, the issuer proposes technical scores and a separate auditor co-signs them. A co-signed score is final, and once the reveal starts no score can change. At reveal, the program recomputes each seal and refuses any change, then keeps the winner: lowest price, highest price, or a Vickrey (second-price) auction. After the deadline anyone can finalize, and anyone can check the result without trusting whoever ran the tender.
 
-Global public and enterprise procurement totals **\$9.5T–\$13T annually** (13%–20% of global GDP), yet the OECD estimates **10%–25%** of contract value is lost to insider bid leaks, retroactive technical score manipulation, and bid rigging. Existing Web2 portals (SAP Ariba, Bonfire, Coupa) store bids in operator databases where admins or bribed officers can peek at competitor prices early. Meanwhile, Web3 procurement failed real-world suppliers because construction firms and corporate vendors refuse to install wallet extensions, guard seed phrases, or buy SOL for gas.
+**What you can try:** the live devnet flow (`/devnet`) with Phantom. Create a records-only tender, commit sealed bids, propose and co-sign scores, reveal and finalize; every step is a devnet transaction you sign. The rest of the app is a clearly labelled simulator that runs in the browser, so you can play issuer, auditor and suppliers without wallets.
 
-**BidSeal** solves both problems on Solana:
+**What we disclose:** the issuer and auditor together can still collude before reveal; one-by-one reveals allow a "last look"; cartels and biased specifications are outside any program; and the Google (Pollar) path stays a preview because its relayer could alter a bid's commitment.
 
-1. **Google Sign-In & Gasless USDC Bid Bonds via Pollar (`0.12.0`):** Vendors sign in with their work Google account (`login({ provider: "google" })`), receive an instant Pollar-managed Solana account with **zero seed phrase and zero SOL gas**, and fund refundable USDC bid bonds via `sendPayment()` into a per-bidder `["bond_box", tender, bidder]` PDA.
-2. **100% Client-Side 150-Byte SHA-256 Sealing (`BIDSEAL_BID_V1`):** Bid prices are salted with 256 bits of CSPRNG entropy inside the browser. **Neither procurement officers, Pollar, nor BidSeal's relayer ever sees a bid price** before `reveal_start`.
-3. **Blind Two-Envelope QCBS Lock:** Both the Issuer and an Independent Auditor (`auditor != issuer`) must co-sign `0..=100` technical scores while prices remain sealed. At `reveal_start`, technical scores lock forever on-chain (`CannotScoreAfterRevealStart`).
-4. **3 Settlement Engines + Open Contracting:** Supports Reverse RFPs (`LowestBidWins`), First-Price (`HighestBidWins`), and order-invariant Nobel **Vickrey Second-Price Auctions** (`VickreySecondPrice`), paired with OECD collusion red-flag diagnostics, OCDS 1.1.5 JSON exports, Solana Actions/Blinks (`/actions.json`), and printable PDF audit certificates.
+## How it is built
 
-Backed by **31 / 31 automated tests** (`16` Rust/LiteSVM BPF tests + `15` TypeScript Vitest parity & security tests).
+- Anchor 1.1.2 program, 16 instructions; Next.js 16 app.
+- The seal is byte-identical in Rust and TypeScript (shared test vector).
+- Tests: 27 Rust tests (5 unit, 22 LiteSVM tests on the compiled program) and 64 TypeScript tests (12 test files).
+- A pre-deploy security review found 10 working attacks. Fixed with regression tests: S1 (one official could exclude a bidder through scoring), S2a (a silent relayer could strand a bid; reveal is now permissionless), S5 (bid-address squatting), S7 (pre-created vault, 1-second windows, any bond mint). Unrevealed bonds are now burned instead of paid to the issuer. The rest are disclosed in the README.
 
----
+## Track notes (for the lead)
 
-## 3. Pollar Track Submission Note ("How Pollar is Integrated")
+- **Main track (Solana):** the program is called in the core flow by real users signing with Phantom on devnet, and the app shows the signatures and status. Mock data exists only in the labelled simulator.
+- **Pollar track:** Google sign-in via `@pollar/react` and server-side token checks (Pollar API v3 at `https://server.api.pollar.xyz`, `POST /v3/tokens/verify`) are wired, but the public demo runs without Pollar keys, BidSeal sends no payments, and the relayer API is disabled. Enter this track only if the organisers accept a preview integration.
+- **DeFi track:** not recommended. USDC bonds are implemented and tested in the program but are not part of the live flow.
 
-BidSeal integrates **`@pollar/react@0.12.0`**, **`@pollar/core@0.12.0`**, and **Pollar Server API v3** across both our Next.js application and custom Rust Anchor instructions:
+## 60-second judge checklist
 
-- **Frictionless Corporate Onboarding (`PollarLayer.tsx`, `AuthModal.tsx`):** Suppliers authenticate with `login({ provider: "google" })` — zero browser extensions, zero seed phrases, zero SOL needed. Inside `/workspace`, `PollarAccountBar.tsx` exposes Pollar's native Balance, Receive QR, Payment History, and Active Sessions modals.
-- **Server-Side JWT Verification (`lib/server/pollar.ts`, `/api/pollar/verify`):** Validates bearer tokens via `POST https://api.pollar.xyz/v3/tokens/verify` (`x-pollar-api-key`) with `/v3/users` multichain Solana wallet resolution.
-- **Zero-Leak Gasless USDC Bid Bonds (`sendPayment` + `sweep_bonded_bid`):** Because corporate bids must remain secret while Pollar sponsors SPL transfers, BidSeal derives a deterministic per-bidder `["bond_box", tender, bidder]` PDA (`/api/pollar/bond-box`). Pollar's `sendPayment({ chain: "SOLANA", destination, amount, mint })` funds the bond gaslessly; our relayer (`/api/pollar/relay`) then calls `sweep_bonded_bid` on-chain (`programs/bidseal/src/instructions/managed_pollar.rs`), locking the commitment hash in vault without Pollar or our server ever seeing the plaintext bid amount. Refunds via `claim_bond` can **only** return to the vendor's own Pollar USDC ATA.
-
----
-
-## 4. DeFi / Institutional Payments Track Note
-
-BidSeal introduces **trustless institutional escrow & mechanism design** on Solana:
-- **Order-Invariant Vickrey Clearing:** Proven across all `4! = 24` reveal permutations in Rust (`crypto.rs`) — winners automatically pay the `#2` runner-up price (or reserve for single bidders).
-- **Self-Enforcing Anti-Suppression Bonds:** Unrevealed commitments (`ghosted bids`) can be permissionlessly slashed to the issuer after `reveal_deadline` (`forfeit_unrevealed_bond`), while honest losers claim instant `1:1` SPL USDC refunds (`claim_bond`).
-
----
-
-## 5. 60-Second Judge Verification Checklist
-
-1. `anchor build && cargo test` → **16 / 16** Rust unit & LiteSVM BPF tests pass (`0` warnings).
-2. `cd app && npm test && npx tsc --noEmit && npm run build` → **15 / 15** Vitest tests pass (including byte-for-byte Rust ↔ TS commitment vector parity and 16-instruction Anchor IDL parity).
-3. Open `/workspace` → Sign in with Google, claim **1,500 test USDC**, submit a gasless sealed bid on `/tender/2`, reveal & finalize Vickrey `#2` clearing, open `/awards/3` to print the official PDF Award Certificate, and run all **12 adversarial attacks** on `/cheat`.
+1. Open {{LIVE_URL}}/devnet with Phantom on devnet. Open a tender and follow a transaction to Explorer.
+2. Check the program on Explorer: https://explorer.solana.com/address/756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb?cluster=devnet.
+3. In the simulator, open `/tender/1`, click **Reveal** under "Simulator clock", then **Try to re-score after prices open** on any sealed bid: refused with `CannotScoreAfterRevealStart`.
+4. `/cheat` runs 12 rigging attempts in the simulator; each card names the Rust test that asserts the same refusal on the compiled program (all 12 of 12).
+5. `anchor build && cargo test`, then `cd app && npm test`.

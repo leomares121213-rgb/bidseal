@@ -25,22 +25,24 @@ export function TenderShareBlink({ tender }: { tender: TenderRecord }) {
   const [actionJson, setActionJson] = useState<string | null>(null);
   const [actionCard, setActionCard] = useState<ActionResponse | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionAvailable, setActionAvailable] = useState(true);
 
   useEffect(() => {
     setOrigin(window.location.origin);
     const url = `/api/actions/tender?id=${encodeURIComponent(tender.id)}`;
     fetch(url)
       .then(async (r) => {
-        const body = (await r.json()) as ActionResponse;
-        setActionCard(body);
+        const body = (await r.json()) as ActionResponse & { message?: string };
+        setActionAvailable(r.ok);
+        setActionCard(r.ok ? body : null);
         setActionJson(JSON.stringify(body, null, 2));
       })
-      .catch(() => {});
+      .catch(() => setActionAvailable(false));
   }, [tender.id]);
 
   const shareUrl = origin ? `${origin}/tender/${tender.id}` : `/tender/${tender.id}`;
   const qrDataUrl = createQrSvgDataUrl(shareUrl, 4, 2);
-  const shareText = `Sealed-bid tender on BidSeal (Solana): "${tender.title}" — frozen SHA-256 spec ${tender.requirementsHash.slice(0, 12)}…`;
+  const shareText = `BidSeal simulator tender: "${tender.title}" (spec SHA-256 ${tender.requirementsHash.slice(0, 12)}…)`;
 
   async function copyInvite() {
     try {
@@ -53,7 +55,7 @@ export function TenderShareBlink({ tender }: { tender: TenderRecord }) {
   }
 
   async function testActionPost() {
-    setActionNotice("Building unsigned Solana Action transaction…");
+    setActionNotice("Asking the Action endpoint to build an unsigned memo transaction…");
     try {
       const res = await fetch(`/api/actions/tender?id=${encodeURIComponent(tender.id)}&act=attest`, {
         method: "POST",
@@ -63,7 +65,7 @@ export function TenderShareBlink({ tender }: { tender: TenderRecord }) {
       const data = (await res.json()) as { transaction?: string; message?: string };
       if (data.transaction) {
         setActionNotice(
-          `Verified Action POST: returned ${data.transaction.length}-char base64 unsigned Solana transaction (${data.message ?? "OK"}).`,
+          `The endpoint returned an unsigned memo transaction (${data.transaction.length} base64 chars). Nothing was signed or sent. ${data.message ?? ""}`,
         );
       } else {
         setActionNotice(data.message ?? "Action returned an error.");
@@ -78,9 +80,9 @@ export function TenderShareBlink({ tender }: { tender: TenderRecord }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-brand">
-            <Zap className="size-3.5" /> Vendor Invite &amp; Solana Action (Blink)
+            <Zap className="size-3.5" /> Share link &amp; Solana Action (memo only)
           </span>
-          <h2 className="mt-1 text-lg font-semibold text-ink">Share This Sealed Tender</h2>
+          <h2 className="mt-1 text-lg font-semibold text-ink">Share this tender</h2>
         </div>
         <a
           href="/actions.json"
@@ -108,9 +110,10 @@ export function TenderShareBlink({ tender }: { tender: TenderRecord }) {
 
         <div className="min-w-0 space-y-3">
           <p className="text-xs leading-relaxed text-muted">
-            Send one link to qualified suppliers or public auditors. Google users sign in via{" "}
-            <strong className="text-ink">Pollar</strong> with zero wallet setup; Solana Action clients resolve{" "}
-            <code>/actions.json</code> to verify or attest the frozen specification directly.
+            The link opens this tender in the visitor&apos;s own browser simulator (the seeded tenders #1–#3 look the
+            same everywhere; tenders you create exist only in your browser). The Solana Action at{" "}
+            <code>/actions.json</code> only builds a Memo-program transaction with the spec fingerprint; it does not
+            call the BidSeal program.
           </p>
 
           <div className="flex items-center gap-2 rounded-xl border border-line bg-paper px-3 py-1.5">
@@ -142,14 +145,23 @@ export function TenderShareBlink({ tender }: { tender: TenderRecord }) {
             >
               Share on WhatsApp
             </a>
-            <button
-              type="button"
-              onClick={() => void testActionPost()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 font-semibold text-brand-deep hover:bg-emerald-100"
-            >
-              <Zap className="size-3.5" /> Test Action Transaction Builder
-            </button>
+            {actionAvailable && (
+              <button
+                type="button"
+                onClick={() => void testActionPost()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-brand/30 bg-brand-soft px-3 py-2 font-semibold text-brand-deep hover:bg-emerald-100"
+              >
+                <Zap className="size-3.5" /> Build the memo transaction (unsigned)
+              </button>
+            )}
           </div>
+
+          {!actionAvailable && (
+            <p className="rounded-xl border border-line bg-paper px-3 py-2 text-xs text-muted">
+              The Solana Action exists only for the seeded tenders #1–#3, because the server cannot see tenders created
+              in your browser.
+            </p>
+          )}
 
           {actionNotice && (
             <p className="rounded-xl border border-brand/25 bg-brand-soft/60 px-3 py-2 text-xs font-medium text-brand-deep">
@@ -163,7 +175,7 @@ export function TenderShareBlink({ tender }: { tender: TenderRecord }) {
       <details className="mt-4 rounded-2xl border border-line bg-paper/70 text-xs">
         <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 font-semibold text-ink [&::-webkit-details-marker]:hidden">
           <span className="inline-flex items-center gap-1.5">
-            <Code2 className="size-4 text-brand" /> Inspect Live Solana Action Card &amp; JSON (
+            <Code2 className="size-4 text-brand" /> Inspect the Action card &amp; JSON (
             <code>/api/actions/tender?id={tender.id}</code>)
           </span>
           <span className="text-muted">▾</span>
@@ -171,7 +183,7 @@ export function TenderShareBlink({ tender }: { tender: TenderRecord }) {
         <div className="grid gap-4 border-t border-line p-4 md:grid-cols-2">
           {actionCard && (
             <div className="rounded-2xl border border-line bg-white p-4">
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-brand">Rendered Blink Preview</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-brand">Card preview</p>
               <p className="mt-1 text-sm font-semibold text-ink">{actionCard.title}</p>
               <p className="mt-1 text-xs leading-relaxed text-muted">{actionCard.description}</p>
               <div className="mt-3 flex flex-wrap gap-2">

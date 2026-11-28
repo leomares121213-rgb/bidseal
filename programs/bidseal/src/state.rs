@@ -10,7 +10,7 @@ pub enum BidMode {
     LowestBidWins,
     /// Forward first-price sealed auction: highest compliant bid wins and pays own bid.
     HighestBidWins,
-    /// Nobel-winning Vickrey second-price sealed auction: highest compliant bid wins,
+    /// Vickrey (second-price) sealed auction: highest compliant bid wins,
     /// clearing price equals the second-highest compliant bid (or reserve `min_amount`
     /// if only 1 eligible bidder exists).
     VickreySecondPrice,
@@ -118,7 +118,8 @@ pub struct Bid {
     pub revealed_at: i64,
     /// True if the revealed amount satisfied `[min_amount, max_amount]` bounds.
     pub meets_bounds: bool,
-    /// True if `min_technical_score == 0` OR dual-signed `tech_score >= min_technical_score`.
+    /// False only if `min_technical_score > 0` AND a co-signed `tech_score < min_technical_score`
+    /// (unscored or one-signature bids stay eligible: exclusion needs both officials).
     pub meets_tech_score: bool,
     pub bond_locked: u64,
     pub bond_settled: bool,

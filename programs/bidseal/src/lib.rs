@@ -1,12 +1,16 @@
-//! BidSeal: Cryptographically Sealed Two-Envelope Procurement & Vickrey Auction Protocol on Solana.
+//! BidSeal: sealed-bid (two-envelope) procurement and auctions on Solana.
 //!
-//! Zero-leak two-envelope sealed tenders & auctions:
-//! - Public immutable requirements & minimum technical floor frozen on-chain before any bid
-//! - Client-side 150-byte SHA-256 commitments (nobody can peek or bribe to see prices)
-//! - Native Pollar Google Sign-In onboarding (`commit_managed_bid` + trustless `sweep_bonded_bid` deposit boxes)
-//! - Blind pre-reveal Envelope-1 technical scoring (0..=100) & disqualification requiring BOTH issuer + independent auditor
-//! - Mandatory verifiable reveal, order-invariant Vickrey second-price clearing & deterministic tie-breaking
-//! - Dual mode: zero-crypto Records-Only tenders OR refundable SPL Bid Bond escrow with ghost-bidder slashing
+//! - Requirements hash, minimum technical score and schedule are fixed when the tender is created.
+//! - Bidders publish only a 150-byte SHA-256 commitment of their price; the price stays hidden
+//!   until it is revealed (as with any hash commitment, a weak salt or a leaked receipt breaks this).
+//! - Before any price opens, a technical score or a disqualification counts only when BOTH the
+//!   issuer and the auditor sign it; a co-signed score is final.
+//! - Reveals are permissionless and checked against the commitment; the winner and the
+//!   (Vickrey) clearing price do not depend on reveal order.
+//! - Records-only tenders move no tokens. Bonded tenders escrow a USDC bond per bidder:
+//!   refunded to revealers and disqualified bidders, burned for bids that never open.
+//! - Optional relayer for Google (Pollar) accounts. The relayer is trusted to record the
+//!   commitment the bidder's browser computed; see `docs/SPEC.md`, "Security model and limits".
 
 pub mod constants;
 pub mod crypto;
@@ -30,11 +34,13 @@ pub mod bidseal {
     use super::*;
 
     /// Creates a records-only sealed tender (`bond_amount = 0`, zero SPL token transfers).
+    /// Each phase (commit, blind review, reveal) must last 60 s to 30 days.
     pub fn create_tender(ctx: Context<CreateTender>, args: CreateTenderArgs) -> Result<()> {
         instructions::create_tender::handle_create_tender(ctx, args)
     }
 
-    /// Creates a bonded sealed tender (`bond_amount > 0`) with a PDA-owned SPL bond vault.
+    /// Creates a bonded sealed tender (`bond_amount > 0`) with a PDA-owned vault in `BOND_MINT`
+    /// (devnet USDC). The vault is the canonical ATA and may already exist.
     pub fn create_bonded_tender(
         ctx: Context<CreateBondedTender>,
         args: CreateTenderArgs,
@@ -44,6 +50,8 @@ pub mod bidseal {
     }
 
     /// Self-custody wallet submits a blinded financial commitment + technical proposal hash (records-only).
+    /// Replaces a relayer-created bid for the same key before the commit deadline; a second
+    /// self-signed commit fails with `BidAlreadyCommitted`.
     pub fn commit_bid(
         ctx: Context<CommitBid>,
         commitment: [u8; 32],
@@ -53,6 +61,7 @@ pub mod bidseal {
     }
 
     /// Self-custody wallet submits a blinded commitment + locks the refundable SPL bid bond in escrow.
+    /// Replacing a relayer-created bid keeps the bond already swept for this key (no second bond).
     pub fn commit_bonded_bid(
         ctx: Context<CommitBondedBid>,
         commitment: [u8; 32],
@@ -72,6 +81,7 @@ pub mod bidseal {
 
     /// Pollar Google-account vendor bonded commitment: sweeps USDC sent via Pollar `sendPayment()`
     /// from the bidder's personal `["bond_box", tender, bidder]` PDA into the tender vault.
+    /// Limits: the relayer chooses the recorded commitment, and an unswept box has no exit yet.
     pub fn sweep_bonded_bid(
         ctx: Context<SweepBondedBid>,
         commitment: [u8; 32],
@@ -81,6 +91,7 @@ pub mod bidseal {
     }
 
     /// Issuer proposes a blind Envelope-1 technical score (0..=100) BEFORE `reveal_start`.
+    /// Rejected with `TechnicalScoreAlreadyConfirmed` once the auditor has co-signed.
     pub fn propose_technical_score(
         ctx: Context<ProposeTechnicalScore>,
         score: u8,
@@ -114,7 +125,8 @@ pub mod bidseal {
         instructions::disqualify::handle_confirm_disqualification(ctx, reason_hash)
     }
 
-    /// Unseals a financial bid during `[reveal_start, reveal_deadline)` (by bidder, or relayer for `managed` Pollar accounts).
+    /// Unseals a financial bid during `[reveal_start, reveal_deadline)`. Permissionless: anyone
+    /// holding the bidder's (amount, proposal_hash, salt) can submit it; the commitment binds the bidder.
     pub fn reveal_bid(
         ctx: Context<RevealBid>,
         amount: u64,
@@ -139,7 +151,8 @@ pub mod bidseal {
         instructions::bonds::handle_mark_unrevealed(ctx)
     }
 
-    /// Permissionless slashing of unrevealed ghost bidders' SPL bonds after finalization.
+    /// Permissionless slashing of unrevealed bids' SPL bonds after finalization. The bond is
+    /// burned from the vault; it is never paid to the issuer or anyone else.
     pub fn slash_unrevealed_bond(ctx: Context<SlashUnrevealedBond>) -> Result<()> {
         instructions::bonds::handle_slash_unrevealed_bond(ctx)
     }

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { CheckCircle2, Lock, Sparkles, Users, Wallet, X } from "lucide-react";
 import type { DemoActor } from "@/lib/engine";
@@ -80,18 +81,18 @@ export function AuthModal() {
             <h2 id="bidseal-auth-title" className="text-lg font-semibold tracking-tight text-ink">
               Sign in to BidSeal
             </h2>
-            <p className="text-xs text-muted">Zero-seed-phrase Google onboarding via Pollar or self-custody Solana</p>
+            <p className="text-xs text-muted">Simulator personas, a Google sign-in preview, or your Phantom wallet</p>
           </div>
         </div>
 
-        {/* Primary Option: Google via Pollar */}
+        {/* Google via Pollar: PREVIEW in BidSeal */}
         <div className="mt-5 rounded-2xl border border-brand/30 bg-brand-soft/45 p-4">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-deep">
-              <Sparkles className="size-3.5" /> Recommended for Vendors &amp; Procurement Teams
+              <Sparkles className="size-3.5" /> Google sign-in (preview)
             </span>
             <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[10px] font-semibold text-ink shadow-2xs">
-              Pollar SDK 0.12.0
+              Pollar SDK 0.12.0 · preview
             </span>
           </div>
 
@@ -104,7 +105,7 @@ export function AuthModal() {
               <span className="grid size-6 place-items-center rounded-md bg-white">
                 <GoogleLogo />
               </span>
-              Continue with Google
+              Continue with Google (preview)
             </button>
           ) : (
             <div className="mt-3 space-y-2.5">
@@ -116,7 +117,7 @@ export function AuthModal() {
                 <span className="grid size-6 place-items-center rounded-md bg-white">
                   <GoogleLogo />
                 </span>
-                Continue with Google ({name})
+                Preview Google sign-in as {name}
               </button>
 
               <button
@@ -124,7 +125,7 @@ export function AuthModal() {
                 onClick={() => setShowCustomForm((v) => !v)}
                 className="w-full text-center text-xs font-medium text-brand-deep hover:underline"
               >
-                {showCustomForm ? "Hide custom Google profile" : "Customize preview email & organization…"}
+                {showCustomForm ? "Hide preview profile" : "Change the preview email & organization…"}
               </button>
 
               {showCustomForm && (
@@ -177,7 +178,7 @@ export function AuthModal() {
                     type="submit"
                     className="w-full rounded-lg bg-brand py-2 font-semibold text-white hover:bg-brand-deep"
                   >
-                    Provision Pollar Account &amp; Sign In
+                    Create preview account
                   </button>
                 </form>
               )}
@@ -185,19 +186,21 @@ export function AuthModal() {
           )}
 
           <ul className="mt-3 space-y-1 text-xs text-slate-700">
-            <li className="flex items-center gap-1.5">
-              <CheckCircle2 className="size-3.5 shrink-0 text-brand" />
-              Creates a Pollar-managed Solana address automatically — no wallet extension or seed phrase.
+            <li className="flex items-start gap-1.5">
+              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand" />
+              {pollarLiveConfigured
+                ? "Signs you in with Pollar and uses your Pollar address in the simulator. No transactions are sent."
+                : "No Google login happens here: this creates a simulator account from the details above."}
             </li>
-            <li className="flex items-center gap-1.5">
-              <CheckCircle2 className="size-3.5 shrink-0 text-brand" />
-              Gasless USDC bid bonds via personal <code>bond_box</code> PDA; bid prices stay 100% client-sealed.
+            <li className="flex items-start gap-1.5">
+              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-brand" />
+              Bonds for Google bids are simulated; BidSeal never sends USDC from a Pollar wallet.
             </li>
           </ul>
         </div>
 
-        {/* Secondary Option: Phantom Self-Custody */}
-        <div className="mt-3">
+        {/* Phantom: self-custody (the live devnet flow signs with it) */}
+        <div className="mt-3 space-y-1.5">
           <button
             type="button"
             disabled={walletConnecting}
@@ -208,22 +211,45 @@ export function AuthModal() {
             {walletConnecting
               ? "Connecting Phantom…"
               : phantomInstalled
-                ? "Connect Phantom Wallet (Self-Custody)"
-                : "Use Phantom Wallet (Preview Keypair)"}
+                ? "Connect Phantom (self-custody)"
+                : "Phantom not detected: use a simulator wallet"}
           </button>
+          <p className="text-center text-[11px] text-muted">
+            {phantomInstalled ? (
+              <>
+                In the simulator your address is only an identity. The{" "}
+                <Link href="/devnet" onClick={closeLoginModal} className="font-semibold text-brand hover:underline">
+                  live devnet flow
+                </Link>{" "}
+                asks Phantom to sign real devnet transactions.
+              </>
+            ) : (
+              <>
+                For the live devnet flow,{" "}
+                <a
+                  href="https://phantom.com/download"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-brand hover:underline"
+                >
+                  install Phantom
+                </a>{" "}
+                and switch it to devnet.
+              </>
+            )}
+          </p>
         </div>
 
         {/* Judge Multi-Party Persona Switcher */}
         <details className="mt-4 rounded-2xl border border-line bg-paper/70 p-3.5 text-xs">
           <summary className="flex cursor-pointer list-none items-center justify-between font-semibold text-ink [&::-webkit-details-marker]:hidden">
             <span className="inline-flex items-center gap-1.5">
-              <Users className="size-3.5 text-brand" /> Hackathon Judge: Instant Multi-Role Personas
+              <Users className="size-3.5 text-brand" /> Simulator personas (issuer, auditor, suppliers)
             </span>
             <span className="text-muted">▾</span>
           </summary>
           <p className="mt-1.5 text-[11px] leading-relaxed text-muted">
-            Jump into any seeded tender participant to test blind Issuer + Auditor co-signing and vendor reveals in one
-            click:
+            Act as any seeded participant to try issuer + auditor co-signing and supplier reveals. Simulator only:
           </p>
           <div className="mt-2.5 grid gap-1.5 sm:grid-cols-2">
             {store.actors.slice(0, 6).map((actor) => (

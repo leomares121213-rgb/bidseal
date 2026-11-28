@@ -31,7 +31,7 @@ import {
 describe("Anchor 1.1.2 IDL <-> TypeScript client & error-code parity", () => {
   const connection = new Connection("http://127.0.0.1:8899", "confirmed");
 
-  it("matches all 16 compiled Anchor instructions and every custom error code (6000..6041)", () => {
+  it("matches all 16 compiled Anchor instructions and every custom error code (6000..6045)", () => {
     const idlIxNames = idlJson.instructions.map((ix) => ix.name).sort();
     expect(idlIxNames).toEqual([
       "cancel_tender",

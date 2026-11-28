@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Native Pollar SDK 0.12.0 wallet controls (`@pollar/react`) for Google-authenticated users:
- * Balance, Receive QR, Payment History, and Active Sessions.
+ * Pollar's own wallet modals (`@pollar/react`, 0.12.0 installed) for Google-authenticated users:
+ * balance, receive QR, payment history and sessions. Only rendered when Pollar keys are configured.
+ * BidSeal itself never sends payments from this wallet (see PollarLayer.tsx).
  */
 
 import "@pollar/react/styles.css";
@@ -23,28 +24,28 @@ function PollarShortcutsInner() {
   const items: ModalShortcut[] = [
     {
       key: "balance",
-      label: "Pollar Balance",
-      sub: "USDC & gasless account",
+      label: "Pollar balance",
+      sub: "Your Pollar wallet",
       open: pollar.openWalletBalanceModal,
       Icon: Wallet,
     },
     {
       key: "receive",
-      label: "Fund via QR",
-      sub: "Deposit USDC to bid",
+      label: "Receive",
+      sub: "Your address as a QR code",
       open: pollar.openReceiveModal,
       Icon: QrCode,
     },
     {
       key: "history",
-      label: "Bond Transfers",
-      sub: "Escrow & refund log",
+      label: "Payment history",
+      sub: "Pollar's transaction list",
       open: pollar.openTxHistoryModal,
       Icon: History,
     },
     {
       key: "sessions",
-      label: "Trusted Devices",
+      label: "Sessions",
       sub: "Active Google sessions",
       open: pollar.openSessionsModal,
       Icon: Smartphone,
@@ -61,9 +62,9 @@ function PollarShortcutsInner() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="inline-block size-2 rounded-full bg-emerald-500" />
-          <h2 className="text-sm font-semibold text-ink">Pollar Embedded Solana Wallet</h2>
+          <h2 className="text-sm font-semibold text-ink">Your Pollar wallet (preview)</h2>
         </div>
-        <span className="text-xs text-muted">Google Sign-In · Zero Seed Phrase · Gas Sponsored</span>
+        <span className="text-xs text-muted">BidSeal does not send payments from this wallet</span>
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">

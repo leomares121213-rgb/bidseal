@@ -25,15 +25,32 @@ function loadRelayerKeypair(): Keypair {
 }
 
 /**
- * Production relayer API for Pollar Google-authenticated vendors (`POST /api/pollar/relay`).
+ * Relayer API for Google (Pollar) bidders (`POST /api/pollar/relay`). DISABLED BY DEFAULT.
  *
- * Security invariants:
+ * BidSeal's Google flow is a preview. While it is, this route refuses every request unless the
+ * server sets `POLLAR_RELAY_ENABLED=true`. Known limits if it is ever enabled (see README, "Trust
+ * model and limits"): the relayer chooses the commitment it records for a Google bidder and the
+ * program cannot check it (S2b); USDC in a bond box that is never swept has no exit (S3); and the
+ * relayer pays rent from its own SOL, so requests must be rate-limited (S6).
+ *
+ * What it does when enabled:
  * - Verifies `token` via Pollar Server API v3 (`verifyPollarAccessToken`) so caller == `verified.solanaAddress`.
- * - Never receives plaintext bid prices during Commit (`commitmentHex` is hashed in the user's browser).
- * - Can only sweep bonds that actually arrived in `ATA(["bond_box", tender, bidder])` and can only
- *   refund bonds strictly to `ATA(bidder, usdc_mint)`.
+ * - Receives only hashes during Commit (`commitmentHex` is computed in the user's browser).
+ * - `sweep_bonded_bid` only succeeds if the bond box holds the bond; `claim_bond` refunds only to
+ *   `ATA(bidder, bond_mint)`.
  */
 export async function POST(req: NextRequest) {
+  if (process.env.POLLAR_RELAY_ENABLED !== "true") {
+    return NextResponse.json(
+      {
+        ok: false,
+        code: "RELAY_DISABLED",
+        message:
+          "The Pollar relayer is disabled: Google sign-in is a preview in BidSeal and no relayed transactions are sent.",
+      },
+      { status: 503 },
+    );
+  }
   try {
     const body = (await req.json().catch(() => ({}))) as {
       token?: string;

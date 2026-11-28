@@ -1,16 +1,21 @@
-//! Pollar Google-Account Managed Onboarding & Gasless Bid Bond Deposit Boxes (`@pollar/react` 0.12.0):
+//! Relayer path for Google-account (Pollar) vendors, whose embedded wallets cannot sign custom
+//! program instructions. The tender's `relayer` key signs and pays rent on their behalf.
 //!
-//! Pollar-managed embedded Solana wallets allow corporate & government vendors to sign in with Google
-//! (no seed phrase, zero gas) and send SPL USDC via `sendPayment()`, without signing custom program instructions.
+//! What the program guarantees:
+//! 1. Only `tender.relayer` can call these instructions, and only before the commit deadline.
+//! 2. `sweep_bonded_bid` moves exactly `bond_amount` from the vendor's deposit box
+//!    `ATA(["bond_box", tender, bidder], bond_mint)` into the vault, credited to `bidder` only;
+//!    refunds (`claim_bond`) go only to `ATA(bidder, bond_mint)`.
+//! 3. Anyone holding the vendor's receipt can reveal the bid (`reveal_bid` is permissionless),
+//!    so a silent relayer cannot strand it; an unrevealed bond is burned, never paid to the issuer.
 //!
-//! Security & Zero-Leak Guarantees:
-//! 1. The vendor still computes `commitment = SHA-256("BIDSEAL_BID_V1" || ... || salt)` locally in their browser.
-//!    Neither Pollar nor the BidSeal relayer ever sees the vendor's bid amount or secret salt!
-//! 2. For bonded tenders, `sendPayment()` sends `bond_amount` USDC into the vendor's personal PDA deposit box
-//!    `["bond_box", tender, bidder]`. `sweep_bonded_bid` verifies those real tokens arrived and moves them
-//!    into the tender `vault`, crediting ONLY `bidder`.
-//! 3. Upon finalization or blind disqualification, permissionless `claim_bond` refunds 100% strictly to
-//!    `ATA(bidder, bond_mint)` — the vendor's own Pollar USDC wallet!
+//! What it does NOT guarantee (disclosed limits, see `docs/SPEC.md`):
+//! - The relayer chooses the commitment it records. The vendor's browser computes it, but the
+//!   program cannot check that the relayer passed it through unchanged (S2b).
+//! - Money in a bond box that is never swept (censorship, overpayment, cancelled tender) has no
+//!   exit instruction yet (S3).
+//! - A relayer-created bid at a self-custody key's address is replaceable by that key's owner
+//!   until the commit deadline (`commit_bid` / `commit_bonded_bid`, fix S5).
 
 use anchor_lang::prelude::*;
 use anchor_spl::token::{self, Mint, Token, TokenAccount, TransferChecked};

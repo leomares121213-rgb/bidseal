@@ -103,12 +103,12 @@ export default function VerifyPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand-deep">
-            <ShieldCheck className="size-3.5" /> Zero-Trust Browser Verification
+            <ShieldCheck className="size-3.5" /> Runs entirely in your browser
           </span>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight">Check Any Sealed Bid Calculation</h1>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight">Check a sealed-bid calculation</h1>
           <p className="mt-1.5 text-sm text-muted">
-            Recomputes the 150-byte <code>BIDSEAL_BID_V1</code> SHA-256 commitment locally in your browser. Nothing is
-            sent to any server.
+            Recomputes the 150-byte <code>BIDSEAL_BID_V1</code> SHA-256 commitment in your browser, with the same byte
+            layout as the Rust program (<code>programs/bidseal/src/crypto.rs</code>). Nothing is sent to any server.
           </p>
         </div>
 
@@ -118,10 +118,10 @@ export default function VerifyPage() {
             onClick={loadDeterministicSample}
             className="rounded-xl border border-line bg-white px-3.5 py-2 text-xs font-semibold text-ink shadow-2xs hover:border-brand"
           >
-            Load Rust Test Vector
+            Load the Rust test vector
           </button>
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-ink px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800">
-            <FileJson className="size-3.5" /> Upload .bidseal-seal.json
+            <FileJson className="size-3.5" /> Upload a seal receipt (.json)
             <input
               type="file"
               accept=".json"
@@ -136,7 +136,7 @@ export default function VerifyPage() {
         </div>
       </div>
 
-      {/* Concise Bounded Verdict Directly Above/Below Controls (Astra UX Rule #3) */}
+      {/* Verdict right above the inputs */}
       {output && (
         <section
           role="status"
@@ -162,16 +162,16 @@ export default function VerifyPage() {
               <h2 className="text-lg font-semibold text-ink">
                 {hasExpected
                   ? matches
-                    ? "Seal calculation verified"
-                    : "Tamper detected — seal mismatch"
+                    ? "Seal calculation matches"
+                    : "Mismatch: these inputs do not produce that commitment"
                   : "150-byte commitment computed"}
               </h2>
               <p className="mt-0.5 text-xs leading-relaxed text-slate-700">
                 {hasExpected
                   ? matches
-                    ? "The revealed price, proposal hash, bidder key, and secret salt reproduce the recorded on-chain commitment byte-for-byte."
-                    : "The supplied inputs do NOT match the recorded commitment hash. Even a 1-unit change in amount invalidates the seal."
-                  : "Paste an on-chain 64-character commitment hash below to verify an existing bid."}
+                    ? "The price, proposal hash, bidder key and salt reproduce the commitment you entered, byte for byte."
+                    : "The inputs do not reproduce the commitment you entered. Even a 1-unit change in the amount changes the hash."
+                  : "Paste a 64-character commitment hash below to compare."}
               </p>
             </div>
           </div>
@@ -179,10 +179,10 @@ export default function VerifyPage() {
           {/* 3 Concise Checks */}
           <div className="mt-4 grid gap-2.5 sm:grid-cols-3 text-xs">
             <div className="flex items-center gap-2 rounded-xl bg-white px-3 py-2.5 font-semibold text-ink border border-line">
-              <Check className="size-4 text-brand" /> 150-byte layout valid
+              <Check className="size-4 text-brand" /> 150-byte layout built
             </div>
             <div className="flex items-center gap-2 rounded-xl bg-white px-3 py-2.5 font-semibold text-ink border border-line">
-              <Check className="size-4 text-brand" /> Tender &amp; Bidder bound
+              <Check className="size-4 text-brand" /> Tender &amp; bidder included
             </div>
             <div className="flex items-center gap-2 rounded-xl bg-white px-3 py-2.5 font-semibold text-ink border border-line">
               {hasExpected && !matches ? (
@@ -195,9 +195,9 @@ export default function VerifyPage() {
           </div>
 
           <p className="mt-3 text-[11px] text-muted">
-            <strong>Scope note:</strong> Mathematical verification proves the revealed price was locked at commit time
-            and never altered; off-chain cartel coordination is checked separately by BidSeal&apos;s OECD anomaly
-            diagnostics.
+            <strong>Scope:</strong> a match shows these inputs produce this commitment, so the price could not have been
+            changed after sealing (assuming SHA-256 is collision-resistant). It says nothing about collusion agreed before
+            bidding; BidSeal&apos;s red-flag heuristics can hint at that but cannot prove it.
           </p>
 
           <details className="mt-3 rounded-2xl border border-line bg-white text-xs">
@@ -235,20 +235,20 @@ export default function VerifyPage() {
       <div className="grid gap-4 rounded-3xl border border-line bg-card p-6 shadow-xs">
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className="block text-xs font-semibold text-muted">Tender Address (Base58)</label>
+            <label className="block text-xs font-semibold text-muted">Tender address (base58)</label>
             <input
               value={tender}
               onChange={(e) => setTender(e.target.value)}
-              placeholder="Solana Tender PDA pubkey"
+              placeholder="Tender account address"
               className="mt-1 w-full rounded-xl border border-line px-3 py-2 font-mono text-xs outline-none focus:border-brand"
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-muted">Bidder Address (Base58)</label>
+            <label className="block text-xs font-semibold text-muted">Bidder address (base58)</label>
             <input
               value={bidder}
               onChange={(e) => setBidder(e.target.value)}
-              placeholder="Solana Bidder pubkey"
+              placeholder="Bidder wallet address"
               className="mt-1 w-full rounded-xl border border-line px-3 py-2 font-mono text-xs outline-none focus:border-brand"
             />
           </div>
@@ -265,11 +265,11 @@ export default function VerifyPage() {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className="block text-xs font-semibold text-muted">On-Chain Commitment Hash (64 hex chars)</label>
+            <label className="block text-xs font-semibold text-muted">Commitment hash to compare (64 hex chars)</label>
             <input
               value={expectedCommitment}
               onChange={(e) => setExpectedCommitment(e.target.value)}
-              placeholder="32-byte commitment stored during Commit phase"
+              placeholder="32-byte commitment recorded at commit time"
               className="mt-1 w-full rounded-xl border border-line px-3 py-2 font-mono text-xs outline-none focus:border-brand"
             />
           </div>
@@ -310,10 +310,10 @@ export default function VerifyPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold text-ink">
-              <FileSearch className="size-4 text-brand" /> Verify Any Tender Spec or Proposal File Locally
+              <FileSearch className="size-4 text-brand" /> Fingerprint a specification or proposal file
             </h2>
             <p className="mt-0.5 text-xs text-muted">
-              Select any local PDF/DOCX/TXT document to compute its SHA-256 fingerprint without uploading a single byte.
+              Pick any local file to compute its SHA-256 fingerprint. The file is read in your browser and not uploaded.
             </p>
           </div>
           <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-ink px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800">
@@ -333,7 +333,7 @@ export default function VerifyPage() {
         <input
           value={docExpectedHash}
           onChange={(e) => setDocExpectedHash(e.target.value)}
-          placeholder="Optional: paste expected 64-char on-chain SHA-256 hash to compare"
+          placeholder="Optional: paste an expected 64-char SHA-256 hash to compare"
           className="w-full rounded-xl border border-line px-3 py-2 font-mono text-xs outline-none focus:border-brand"
         />
 
@@ -350,7 +350,7 @@ export default function VerifyPage() {
             <p className="font-semibold">
               {docResult.name} ({docResult.sizeBytes.toLocaleString("en-US")} bytes)
               {docExpectedHash.trim().length === 64 &&
-                (docMatches ? " — EXACT MATCH" : " — HASH MISMATCH (DOCUMENT ALTERED)")}
+                (docMatches ? " — exact match" : " — different hash (not the same file)")}
             </p>
             <code className="mt-1 block break-all font-mono text-[11px]">{docResult.hashHex}</code>
           </div>

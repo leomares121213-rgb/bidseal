@@ -1,5 +1,10 @@
 //! Tender creation: supports both Records-Only (`bond_amount = 0`, zero crypto transfers)
 //! and Bonded Escrow (`bond_amount > 0`, PDA-owned SPL token vault), with optional Pollar relayer.
+//!
+//! Schedule rules (fix S7): the phases must be in order (`InvalidSchedule`) and each of the
+//! commit, blind-review and reveal phases must last `MIN_PHASE_SECS..=MAX_PHASE_SECS`
+//! (60 s to 30 days, `InvalidWindowLength`). Bonds must use `BOND_MINT`, and the vault is
+//! `init_if_needed` on the canonical ATA so pre-creating it cannot block a tender id.
 
 use anchor_lang::prelude::*;
 use anchor_spl::{
@@ -8,7 +13,10 @@ use anchor_spl::{
 };
 
 use crate::{
-    constants::{MAX_CURRENCY_LEN, MAX_TECHNICAL_SCORE, MAX_TITLE_LEN, TENDER_SEED},
+    constants::{
+        BOND_MINT, MAX_CURRENCY_LEN, MAX_PHASE_SECS, MAX_TECHNICAL_SCORE, MAX_TITLE_LEN,
+        MIN_PHASE_SECS, TENDER_SEED,
+    },
     error::BidSealError,
     events::TenderCreated,
     state::{BidMode, Tender, TenderStatus},
@@ -66,10 +74,14 @@ pub struct CreateBondedTender<'info> {
     )]
     pub tender: Box<Account<'info, Tender>>,
 
+    /// Must be `BOND_MINT` (devnet USDC): an issuer cannot pick a mint whose freeze authority it controls.
+    #[account(address = BOND_MINT @ BidSealError::UnsupportedBondMint)]
     pub bond_mint: Box<Account<'info, Mint>>,
 
+    /// The canonical `ATA(tender, bond_mint)`. `init_if_needed` so that anyone pre-creating this
+    /// predictable address cannot block the tender id; Anchor still checks mint, owner and address.
     #[account(
-        init,
+        init_if_needed,
         payer = issuer,
         associated_token::mint = bond_mint,
         associated_token::authority = tender,
@@ -117,6 +129,20 @@ fn populate_tender(
             && args.reveal_deadline > args.reveal_start,
         BidSealError::InvalidSchedule
     );
+    // S7: no 1-second honeypot windows, and no bond locked for more than 3 x 30 days.
+    for (phase_start, phase_end) in [
+        (now, args.commit_deadline),
+        (args.commit_deadline, args.reveal_start),
+        (args.reveal_start, args.reveal_deadline),
+    ] {
+        let length = phase_end
+            .checked_sub(phase_start)
+            .ok_or(BidSealError::InvalidWindowLength)?;
+        require!(
+            (MIN_PHASE_SECS..=MAX_PHASE_SECS).contains(&length),
+            BidSealError::InvalidWindowLength
+        );
+    }
     if args.min_amount > 0 && args.max_amount > 0 {
         require!(
             args.min_amount <= args.max_amount,

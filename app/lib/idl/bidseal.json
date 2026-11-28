@@ -282,7 +282,9 @@
     {
       "name": "commit_bid",
       "docs": [
-        "Self-custody wallet submits a blinded financial commitment + technical proposal hash (records-only)."
+        "Self-custody wallet submits a blinded financial commitment + technical proposal hash (records-only).",
+        "Replaces a relayer-created bid for the same key before the commit deadline; a second",
+        "self-signed commit fails with `BidAlreadyCommitted`."
       ],
       "discriminator": [
         149,
@@ -331,6 +333,9 @@
         },
         {
           "name": "bid",
+          "docs": [
+            "Created on first commit; an existing relayer-created (managed) bid is replaced (S5)."
+          ],
           "writable": true,
           "pda": {
             "seeds": [
@@ -382,7 +387,8 @@
     {
       "name": "commit_bonded_bid",
       "docs": [
-        "Self-custody wallet submits a blinded commitment + locks the refundable SPL bid bond in escrow."
+        "Self-custody wallet submits a blinded commitment + locks the refundable SPL bid bond in escrow.",
+        "Replacing a relayer-created bid keeps the bond already swept for this key (no second bond)."
       ],
       "discriminator": [
         204,
@@ -431,6 +437,9 @@
         },
         {
           "name": "bid",
+          "docs": [
+            "Created on first commit; an existing relayer-created (managed) bid is replaced (S5)."
+          ],
           "writable": true,
           "pda": {
             "seeds": [
@@ -848,7 +857,8 @@
     {
       "name": "create_bonded_tender",
       "docs": [
-        "Creates a bonded sealed tender (`bond_amount > 0`) with a PDA-owned SPL bond vault."
+        "Creates a bonded sealed tender (`bond_amount > 0`) with a PDA-owned vault in `BOND_MINT`",
+        "(devnet USDC). The vault is the canonical ATA and may already exist."
       ],
       "discriminator": [
         69,
@@ -894,10 +904,18 @@
           }
         },
         {
-          "name": "bond_mint"
+          "name": "bond_mint",
+          "docs": [
+            "Must be `BOND_MINT` (devnet USDC): an issuer cannot pick a mint whose freeze authority it controls."
+          ],
+          "address": "4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
         },
         {
           "name": "vault",
+          "docs": [
+            "The canonical `ATA(tender, bond_mint)`. `init_if_needed` so that anyone pre-creating this",
+            "predictable address cannot block the tender id; Anchor still checks mint, owner and address."
+          ],
           "writable": true,
           "pda": {
             "seeds": [
@@ -984,7 +1002,8 @@
     {
       "name": "create_tender",
       "docs": [
-        "Creates a records-only sealed tender (`bond_amount = 0`, zero SPL token transfers)."
+        "Creates a records-only sealed tender (`bond_amount = 0`, zero SPL token transfers).",
+        "Each phase (commit, blind review, reveal) must last 60 s to 30 days."
       ],
       "discriminator": [
         96,
@@ -1271,7 +1290,8 @@
     {
       "name": "propose_technical_score",
       "docs": [
-        "Issuer proposes a blind Envelope-1 technical score (0..=100) BEFORE `reveal_start`."
+        "Issuer proposes a blind Envelope-1 technical score (0..=100) BEFORE `reveal_start`.",
+        "Rejected with `TechnicalScoreAlreadyConfirmed` once the auditor has co-signed."
       ],
       "discriminator": [
         249,
@@ -1367,7 +1387,8 @@
     {
       "name": "reveal_bid",
       "docs": [
-        "Unseals a financial bid during `[reveal_start, reveal_deadline)` (by bidder, or relayer for `managed` Pollar accounts)."
+        "Unseals a financial bid during `[reveal_start, reveal_deadline)`. Permissionless: anyone",
+        "holding the bidder's (amount, proposal_hash, salt) can submit it; the commitment binds the bidder."
       ],
       "discriminator": [
         48,
@@ -1382,6 +1403,9 @@
       "accounts": [
         {
           "name": "signer",
+          "docs": [
+            "Any account (fee payer). Not checked against the bidder: the sealed preimage is the authorization."
+          ],
           "signer": true
         },
         {
@@ -1475,7 +1499,8 @@
     {
       "name": "slash_unrevealed_bond",
       "docs": [
-        "Permissionless slashing of unrevealed ghost bidders' SPL bonds after finalization."
+        "Permissionless slashing of unrevealed bids' SPL bonds after finalization. The bond is",
+        "burned from the vault; it is never paid to the issuer or anyone else."
       ],
       "discriminator": [
         81,
@@ -1490,14 +1515,10 @@
       "accounts": [
         {
           "name": "payer",
-          "writable": true,
+          "docs": [
+            "Any account (fee payer). Slashing is permissionless and pays nobody."
+          ],
           "signer": true
-        },
-        {
-          "name": "issuer",
-          "relations": [
-            "tender"
-          ]
         },
         {
           "name": "tender",
@@ -1557,6 +1578,10 @@
         },
         {
           "name": "bond_mint",
+          "docs": [
+            "Writable because burning lowers the mint's supply."
+          ],
+          "writable": true,
           "relations": [
             "tender"
           ]
@@ -1619,73 +1644,8 @@
           }
         },
         {
-          "name": "issuer_token_account",
-          "writable": true,
-          "pda": {
-            "seeds": [
-              {
-                "kind": "account",
-                "path": "issuer"
-              },
-              {
-                "kind": "account",
-                "path": "token_program"
-              },
-              {
-                "kind": "account",
-                "path": "bond_mint"
-              }
-            ],
-            "program": {
-              "kind": "const",
-              "value": [
-                140,
-                151,
-                37,
-                143,
-                78,
-                36,
-                137,
-                241,
-                187,
-                61,
-                16,
-                41,
-                20,
-                142,
-                13,
-                131,
-                11,
-                90,
-                19,
-                153,
-                218,
-                255,
-                16,
-                132,
-                4,
-                142,
-                123,
-                216,
-                219,
-                233,
-                248,
-                89
-              ]
-            }
-          }
-        },
-        {
           "name": "token_program",
           "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
-        },
-        {
-          "name": "associated_token_program",
-          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
-        },
-        {
-          "name": "system_program",
-          "address": "11111111111111111111111111111111"
         }
       ],
       "args": []
@@ -1694,7 +1654,8 @@
       "name": "sweep_bonded_bid",
       "docs": [
         "Pollar Google-account vendor bonded commitment: sweeps USDC sent via Pollar `sendPayment()`",
-        "from the bidder's personal `[\"bond_box\", tender, bidder]` PDA into the tender vault."
+        "from the bidder's personal `[\"bond_box\", tender, bidder]` PDA into the tender vault.",
+        "Limits: the relayer chooses the recorded commitment, and an unswept box has no exit yet."
       ],
       "discriminator": [
         249,
@@ -2333,6 +2294,26 @@
       "code": 6041,
       "name": "UnauthorizedRevealSigner",
       "msg": "Only the bidder (or the authorized relayer for a managed Google account) can reveal this bid."
+    },
+    {
+      "code": 6042,
+      "name": "TechnicalScoreAlreadyConfirmed",
+      "msg": "This bid's technical score was already co-signed by the issuer and the auditor; it is final."
+    },
+    {
+      "code": 6043,
+      "name": "InvalidWindowLength",
+      "msg": "Each phase (commit, blind review, reveal) must last at least 60 seconds and at most 30 days."
+    },
+    {
+      "code": 6044,
+      "name": "UnsupportedBondMint",
+      "msg": "Bid bonds must use the program's supported bond mint (devnet USDC)."
+    },
+    {
+      "code": 6045,
+      "name": "BidAlreadyCommitted",
+      "msg": "This bidder already has a sealed bid in this tender."
     }
   ],
   "types": [
@@ -2474,7 +2455,8 @@
           {
             "name": "meets_tech_score",
             "docs": [
-              "True if `min_technical_score == 0` OR dual-signed `tech_score >= min_technical_score`."
+              "False only if `min_technical_score > 0` AND a co-signed `tech_score < min_technical_score`",
+              "(unscored or one-signature bids stay eligible: exclusion needs both officials)."
             ],
             "type": "bool"
           },

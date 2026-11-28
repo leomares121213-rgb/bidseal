@@ -1,637 +1,9 @@
 //! Full LiteSVM BPF integration & adversarial security test suite for BidSeal.
 #![allow(clippy::result_large_err)]
 
-use {
-    anchor_lang::{
-        prelude::{Clock, Pubkey},
-        solana_program::{
-            instruction::Instruction, program_pack::Pack, system_instruction, system_program,
-        },
-        AccountDeserialize, InstructionData, ToAccountMetas,
-    },
-    anchor_spl::{
-        associated_token::{self, get_associated_token_address, spl_associated_token_account},
-        token::spl_token,
-    },
-    bidseal::{
-        constants::{BID_SEED, BOND_BOX_SEED, TENDER_SEED},
-        crypto::compute_bid_commitment,
-        error::BidSealError,
-        instructions::CreateTenderArgs,
-        state::{Bid, BidMode, BidStatus, Tender, TenderStatus},
-    },
-    litesvm::{
-        types::{FailedTransactionMetadata, TransactionMetadata},
-        LiteSVM,
-    },
-    solana_keypair::Keypair,
-    solana_message::{Message, VersionedMessage},
-    solana_signer::Signer,
-    solana_transaction::{versioned::VersionedTransaction, InstructionError, TransactionError},
-    std::path::PathBuf,
-};
+mod common;
 
-const SOL: u64 = 1_000_000_000;
-const USDC: u64 = 1_000_000;
-const DECIMALS: u8 = 6;
-const START_SLOT: u64 = 1_000;
-const START_TS: i64 = 1_800_000_000;
-
-type TxResult = Result<TransactionMetadata, FailedTransactionMetadata>;
-
-struct Env {
-    svm: LiteSVM,
-    issuer: Keypair,
-    auditor: Keypair,
-    mint_authority: Keypair,
-    mint: Pubkey,
-}
-
-impl Env {
-    fn new() -> Self {
-        let mut svm = LiteSVM::new();
-        let program_bytes = include_bytes!(concat!(
-            env!("CARGO_TARGET_TMPDIR"),
-            "/../deploy/bidseal.so"
-        ));
-        svm.add_program(bidseal::id(), program_bytes).unwrap();
-
-        let mut clock = svm.get_sysvar::<Clock>();
-        clock.slot = START_SLOT;
-        clock.unix_timestamp = START_TS;
-        svm.set_sysvar(&clock);
-
-        let issuer = Keypair::new();
-        let auditor = Keypair::new();
-        let mint_authority = Keypair::new();
-        for kp in [&issuer, &auditor, &mint_authority] {
-            svm.airdrop(&kp.pubkey(), 10 * SOL).unwrap();
-        }
-
-        let mint = Keypair::new();
-        let rent = svm.minimum_balance_for_rent_exemption(spl_token::state::Mint::LEN);
-        let ixs = [
-            system_instruction::create_account(
-                &mint_authority.pubkey(),
-                &mint.pubkey(),
-                rent,
-                spl_token::state::Mint::LEN as u64,
-                &spl_token::ID,
-            ),
-            spl_token::instruction::initialize_mint2(
-                &spl_token::ID,
-                &mint.pubkey(),
-                &mint_authority.pubkey(),
-                None,
-                DECIMALS,
-            )
-            .unwrap(),
-        ];
-        assert_ok(send(&mut svm, &ixs, &mint_authority, &[&mint_authority, &mint]));
-
-        Self {
-            svm,
-            issuer,
-            auditor,
-            mint_authority,
-            mint: mint.pubkey(),
-        }
-    }
-
-    fn new_user(&mut self, usdc_amount: u64) -> Keypair {
-        let kp = Keypair::new();
-        self.svm.airdrop(&kp.pubkey(), 5 * SOL).unwrap();
-        if usdc_amount > 0 {
-            self.mint_usdc(&kp.pubkey(), usdc_amount);
-        }
-        kp
-    }
-
-    fn mint_usdc(&mut self, owner: &Pubkey, amount: u64) {
-        let ata = get_associated_token_address(owner, &self.mint);
-        let ixs = [
-            spl_associated_token_account::instruction::create_associated_token_account_idempotent(
-                &self.mint_authority.pubkey(),
-                owner,
-                &self.mint,
-                &spl_token::ID,
-            ),
-            spl_token::instruction::mint_to(
-                &spl_token::ID,
-                &self.mint,
-                &ata,
-                &self.mint_authority.pubkey(),
-                &[],
-                amount,
-            )
-            .unwrap(),
-        ];
-        assert_ok(send(
-            &mut self.svm,
-            &ixs,
-            &self.mint_authority,
-            &[&self.mint_authority],
-        ));
-    }
-
-    fn token_balance(&self, owner: &Pubkey) -> u64 {
-        let ata = get_associated_token_address(owner, &self.mint);
-        let Some(acct) = self.svm.get_account(&ata) else {
-            return 0;
-        };
-        spl_token::state::Account::unpack(&acct.data).unwrap().amount
-    }
-
-    fn set_clock(&mut self, slot: u64, ts: i64) {
-        let mut clock = self.svm.get_sysvar::<Clock>();
-        clock.slot = slot;
-        clock.unix_timestamp = ts;
-        self.svm.set_sysvar(&clock);
-    }
-
-    fn advance_time(&mut self, delta_secs: i64, delta_slots: u64) {
-        let mut clock = self.svm.get_sysvar::<Clock>();
-        clock.unix_timestamp += delta_secs;
-        clock.slot += delta_slots;
-        self.svm.set_sysvar(&clock);
-    }
-
-    fn fetch_tender(&self, tender: &Pubkey) -> Tender {
-        let acct = self.svm.get_account(tender).expect("tender account missing");
-        let mut slice: &[u8] = &acct.data;
-        Tender::try_deserialize(&mut slice).expect("tender deserialize")
-    }
-
-    fn fetch_bid(&self, bid: &Pubkey) -> Bid {
-        let acct = self.svm.get_account(bid).expect("bid account missing");
-        let mut slice: &[u8] = &acct.data;
-        Bid::try_deserialize(&mut slice).expect("bid deserialize")
-    }
-
-    fn create_tender(&mut self, issuer: &Keypair, args: CreateTenderArgs) -> (Pubkey, TxResult) {
-        let tender = tender_pda(&issuer.pubkey(), args.tender_id);
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::CreateTender {
-                issuer: issuer.pubkey(),
-                tender,
-                system_program: system_program::ID,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::CreateTender { args }.data(),
-        };
-        let res = send(&mut self.svm, &[ix], issuer, &[issuer]);
-        (tender, res)
-    }
-
-    fn create_bonded_tender(
-        &mut self,
-        issuer: &Keypair,
-        args: CreateTenderArgs,
-        bond_amount: u64,
-    ) -> (Pubkey, Pubkey, TxResult) {
-        let tender = tender_pda(&issuer.pubkey(), args.tender_id);
-        let vault = get_associated_token_address(&tender, &self.mint);
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::CreateBondedTender {
-                issuer: issuer.pubkey(),
-                tender,
-                bond_mint: self.mint,
-                vault,
-                token_program: spl_token::ID,
-                associated_token_program: associated_token::ID,
-                system_program: system_program::ID,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::CreateBondedTender { args, bond_amount }.data(),
-        };
-        let res = send(&mut self.svm, &[ix], issuer, &[issuer]);
-        (tender, vault, res)
-    }
-
-    fn commit_bid(
-        &mut self,
-        bidder: &Keypair,
-        tender: Pubkey,
-        commitment: [u8; 32],
-        technical_hash: [u8; 32],
-    ) -> (Pubkey, TxResult) {
-        let bid = bid_pda(&tender, &bidder.pubkey());
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::CommitBid {
-                bidder: bidder.pubkey(),
-                tender,
-                bid,
-                system_program: system_program::ID,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::CommitBid {
-                commitment,
-                technical_hash,
-            }
-            .data(),
-        };
-        let res = send(&mut self.svm, &[ix], bidder, &[bidder]);
-        (bid, res)
-    }
-
-    fn commit_bonded_bid(
-        &mut self,
-        bidder: &Keypair,
-        tender: Pubkey,
-        commitment: [u8; 32],
-        technical_hash: [u8; 32],
-    ) -> (Pubkey, TxResult) {
-        let bid = bid_pda(&tender, &bidder.pubkey());
-        let bidder_token_account = get_associated_token_address(&bidder.pubkey(), &self.mint);
-        let vault = get_associated_token_address(&tender, &self.mint);
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::CommitBondedBid {
-                bidder: bidder.pubkey(),
-                tender,
-                bid,
-                bond_mint: self.mint,
-                bidder_token_account,
-                vault,
-                token_program: spl_token::ID,
-                system_program: system_program::ID,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::CommitBondedBid {
-                commitment,
-                technical_hash,
-            }
-            .data(),
-        };
-        let res = send(&mut self.svm, &[ix], bidder, &[bidder]);
-        (bid, res)
-    }
-
-    fn propose_technical_score(
-        &mut self,
-        issuer: &Keypair,
-        tender: Pubkey,
-        bid: Pubkey,
-        score: u8,
-        evidence_hash: [u8; 32],
-    ) -> TxResult {
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::ProposeTechnicalScore {
-                issuer: issuer.pubkey(),
-                tender,
-                bid,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::ProposeTechnicalScore {
-                score,
-                evidence_hash,
-            }
-            .data(),
-        };
-        send(&mut self.svm, &[ix], issuer, &[issuer])
-    }
-
-    fn confirm_technical_score(
-        &mut self,
-        auditor: &Keypair,
-        tender: Pubkey,
-        bid: Pubkey,
-        score: u8,
-        evidence_hash: [u8; 32],
-    ) -> TxResult {
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::ConfirmTechnicalScore {
-                auditor: auditor.pubkey(),
-                tender,
-                bid,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::ConfirmTechnicalScore {
-                score,
-                evidence_hash,
-            }
-            .data(),
-        };
-        send(&mut self.svm, &[ix], auditor, &[auditor])
-    }
-
-    fn propose_disqualification(
-        &mut self,
-        issuer: &Keypair,
-        tender: Pubkey,
-        bid: Pubkey,
-        reason_hash: [u8; 32],
-    ) -> TxResult {
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::ProposeDisqualification {
-                issuer: issuer.pubkey(),
-                tender,
-                bid,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::ProposeDisqualification { reason_hash }.data(),
-        };
-        send(&mut self.svm, &[ix], issuer, &[issuer])
-    }
-
-    fn confirm_disqualification(
-        &mut self,
-        auditor: &Keypair,
-        tender: Pubkey,
-        bid: Pubkey,
-        reason_hash: [u8; 32],
-    ) -> TxResult {
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::ConfirmDisqualification {
-                auditor: auditor.pubkey(),
-                tender,
-                bid,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::ConfirmDisqualification { reason_hash }.data(),
-        };
-        send(&mut self.svm, &[ix], auditor, &[auditor])
-    }
-
-    fn commit_managed_bid(
-        &mut self,
-        relayer: &Keypair,
-        bidder: Pubkey,
-        tender: Pubkey,
-        commitment: [u8; 32],
-        technical_hash: [u8; 32],
-    ) -> (Pubkey, TxResult) {
-        let bid = bid_pda(&tender, &bidder);
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::CommitManagedBid {
-                relayer: relayer.pubkey(),
-                bidder,
-                tender,
-                bid,
-                system_program: system_program::ID,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::CommitManagedBid {
-                commitment,
-                technical_hash,
-            }
-            .data(),
-        };
-        let res = send(&mut self.svm, &[ix], relayer, &[relayer]);
-        (bid, res)
-    }
-
-    fn sweep_bonded_bid(
-        &mut self,
-        relayer: &Keypair,
-        bidder: Pubkey,
-        tender: Pubkey,
-        commitment: [u8; 32],
-        technical_hash: [u8; 32],
-    ) -> (Pubkey, TxResult) {
-        let bid = bid_pda(&tender, &bidder);
-        let bond_box = bond_box_pda(&tender, &bidder);
-        let bond_box_ata = get_associated_token_address(&bond_box, &self.mint);
-        let vault = get_associated_token_address(&tender, &self.mint);
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::SweepBondedBid {
-                relayer: relayer.pubkey(),
-                bidder,
-                tender,
-                bid,
-                bond_box,
-                bond_box_ata,
-                bond_mint: self.mint,
-                vault,
-                token_program: spl_token::ID,
-                system_program: system_program::ID,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::SweepBondedBid {
-                commitment,
-                technical_hash,
-            }
-            .data(),
-        };
-        let res = send(&mut self.svm, &[ix], relayer, &[relayer]);
-        (bid, res)
-    }
-
-    fn reveal_bid(
-        &mut self,
-        bidder: &Keypair,
-        tender: Pubkey,
-        amount: u64,
-        proposal_hash: [u8; 32],
-        salt: [u8; 32],
-    ) -> TxResult {
-        self.reveal_bid_with_signer(bidder, bidder.pubkey(), tender, amount, proposal_hash, salt)
-    }
-
-    fn reveal_bid_with_signer(
-        &mut self,
-        signer: &Keypair,
-        bidder: Pubkey,
-        tender: Pubkey,
-        amount: u64,
-        proposal_hash: [u8; 32],
-        salt: [u8; 32],
-    ) -> TxResult {
-        let bid = bid_pda(&tender, &bidder);
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::RevealBid {
-                signer: signer.pubkey(),
-                bidder,
-                tender,
-                bid,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::RevealBid {
-                amount,
-                proposal_hash,
-                salt,
-            }
-            .data(),
-        };
-        send(&mut self.svm, &[ix], signer, &[signer])
-    }
-
-    fn finalize_tender(&mut self, caller: &Keypair, tender: Pubkey) -> TxResult {
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::FinalizeTender {
-                caller: caller.pubkey(),
-                tender,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::FinalizeTender {}.data(),
-        };
-        send(&mut self.svm, &[ix], caller, &[caller])
-    }
-
-    fn claim_bond(&mut self, payer: &Keypair, bidder: Pubkey, tender: Pubkey) -> TxResult {
-        let bid = bid_pda(&tender, &bidder);
-        let vault = get_associated_token_address(&tender, &self.mint);
-        let bidder_token_account = get_associated_token_address(&bidder, &self.mint);
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::ClaimBond {
-                payer: payer.pubkey(),
-                bidder,
-                tender,
-                bid,
-                bond_mint: self.mint,
-                vault,
-                bidder_token_account,
-                token_program: spl_token::ID,
-                associated_token_program: associated_token::ID,
-                system_program: system_program::ID,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::ClaimBond {}.data(),
-        };
-        send(&mut self.svm, &[ix], payer, &[payer])
-    }
-
-    fn mark_unrevealed(&mut self, caller: &Keypair, tender: Pubkey, bid: Pubkey) -> TxResult {
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::MarkUnrevealed {
-                caller: caller.pubkey(),
-                tender,
-                bid,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::MarkUnrevealed {}.data(),
-        };
-        send(&mut self.svm, &[ix], caller, &[caller])
-    }
-
-    fn slash_unrevealed_bond(
-        &mut self,
-        payer: &Keypair,
-        issuer: Pubkey,
-        tender: Pubkey,
-        bid: Pubkey,
-    ) -> TxResult {
-        let vault = get_associated_token_address(&tender, &self.mint);
-        let issuer_token_account = get_associated_token_address(&issuer, &self.mint);
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::SlashUnrevealedBond {
-                payer: payer.pubkey(),
-                issuer,
-                tender,
-                bid,
-                bond_mint: self.mint,
-                vault,
-                issuer_token_account,
-                token_program: spl_token::ID,
-                associated_token_program: associated_token::ID,
-                system_program: system_program::ID,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::SlashUnrevealedBond {}.data(),
-        };
-        send(&mut self.svm, &[ix], payer, &[payer])
-    }
-
-    fn cancel_tender(&mut self, issuer: &Keypair, tender: Pubkey) -> TxResult {
-        let ix = Instruction {
-            program_id: bidseal::id(),
-            accounts: bidseal::accounts::CancelTender {
-                issuer: issuer.pubkey(),
-                tender,
-            }
-            .to_account_metas(None),
-            data: bidseal::instruction::CancelTender {}.data(),
-        };
-        send(&mut self.svm, &[ix], issuer, &[issuer])
-    }
-}
-
-fn tender_pda(issuer: &Pubkey, tender_id: u64) -> Pubkey {
-    Pubkey::find_program_address(
-        &[TENDER_SEED, issuer.as_ref(), &tender_id.to_le_bytes()],
-        &bidseal::id(),
-    )
-    .0
-}
-
-fn bid_pda(tender: &Pubkey, bidder: &Pubkey) -> Pubkey {
-    Pubkey::find_program_address(&[BID_SEED, tender.as_ref(), bidder.as_ref()], &bidseal::id()).0
-}
-
-fn bond_box_pda(tender: &Pubkey, bidder: &Pubkey) -> Pubkey {
-    Pubkey::find_program_address(
-        &[BOND_BOX_SEED, tender.as_ref(), bidder.as_ref()],
-        &bidseal::id(),
-    )
-    .0
-}
-
-fn send(svm: &mut LiteSVM, ixs: &[Instruction], payer: &Keypair, signers: &[&Keypair]) -> TxResult {
-    let blockhash = svm.latest_blockhash();
-    let msg = Message::new_with_blockhash(ixs, Some(&payer.pubkey()), &blockhash);
-    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), signers).unwrap();
-    let res = svm.send_transaction(tx);
-    svm.expire_blockhash();
-    res
-}
-
-fn assert_ok(res: TxResult) -> TransactionMetadata {
-    match res {
-        Ok(m) => m,
-        Err(e) => panic!("expected ok, got {:?}\nlogs:\n{}", e.err, e.meta.logs.join("\n")),
-    }
-}
-
-fn assert_err(res: TxResult, expected: BidSealError) {
-    let err = res.expect_err("expected error, got ok");
-    let expected_code = u32::from(expected);
-    match err.err {
-        TransactionError::InstructionError(_, InstructionError::Custom(code)) => {
-            assert_eq!(
-                code,
-                expected_code,
-                "wrong error code (got {code}, expected {expected_code} {expected:?})\nlogs:\n{}",
-                err.meta.logs.join("\n")
-            );
-        }
-        other => panic!(
-            "expected Custom({expected_code} {expected:?}), got {other:?}\nlogs:\n{}",
-            err.meta.logs.join("\n")
-        ),
-    }
-}
-
-fn sample_args(auditor: Pubkey, tender_id: u64, mode: BidMode) -> CreateTenderArgs {
-    CreateTenderArgs {
-        tender_id,
-        auditor,
-        relayer: Pubkey::default(),
-        title: "Enterprise AI Cluster GPU Procurement".to_string(),
-        currency: "USD".to_string(),
-        requirements_hash: [0xAB; 32],
-        mode,
-        min_amount: 100_000,
-        max_amount: 5_000_000,
-        min_technical_score: 0,
-        commit_deadline: START_TS + 3_600,
-        reveal_start: START_TS + 7_200, // 1-hour blind Envelope 1 technical review gap
-        reveal_deadline: START_TS + 10_800,
-    }
-}
+use {common::*, std::path::PathBuf};
 
 #[test]
 fn pollar_google_managed_bids_and_per_bidder_bond_box_security() {
@@ -701,7 +73,8 @@ fn pollar_google_managed_bids_and_per_bidder_bond_box_security() {
     // Advance to Reveal phase
     env.set_clock(START_SLOT + 100, START_TS + 7_200);
 
-    // 7. Relayer CANNOT touch or reveal a self-custody Phantom bidder's bid!
+    // 7. Reveal is permissionless, but nobody can open a seal without the bidder's receipt:
+    //    the relayer (or anyone) guessing the Phantom vendor's salt is rejected.
     assert_err(
         env.reveal_bid_with_signer(
             &relayer,
@@ -709,9 +82,9 @@ fn pollar_google_managed_bids_and_per_bidder_bond_box_security() {
             tender,
             1_650_000,
             pp,
-            sp,
+            [0x00; 32],
         ),
-        BidSealError::UnauthorizedRevealSigner,
+        BidSealError::CommitmentMismatch,
     );
 
     // 8. Relayer CANNOT tamper with the Google vendor's revealed price ($1_399_999 vs $1_400_000)
@@ -1042,10 +415,22 @@ fn blind_envelope1_technical_scoring_locks_at_reveal_and_blocks_score_inflation(
         BidSealError::TechnicalScoreMismatch,
     );
 
+    // Issuer cannot confirm its own proposed score without the auditor
+    assert_err(
+        env.confirm_technical_score(&issuer, tender, bid_u, 91, ev_u),
+        BidSealError::UnauthorizedAuditor,
+    );
+
     // Auditor confirms qualified_vendor (88 >= 75) and low_quality_cheap (62 < 75),
-    // but refuses to co-sign unscored_unilateral!
+    // but does not co-sign the issuer's 91 for unscored_unilateral: one signature never counts.
     assert_ok(env.confirm_technical_score(&auditor, tender, bid_q, 88, ev_q));
     assert_ok(env.confirm_technical_score(&auditor, tender, bid_l, 62, ev_l));
+
+    // A co-signed score is final: the issuer alone cannot reopen it, even before reveal.
+    assert_err(
+        env.propose_technical_score(&issuer, tender, bid_l, 95, ev_l),
+        BidSealError::TechnicalScoreAlreadyConfirmed,
+    );
 
     // Enter Envelope-2 Reveal phase -> technical scoring is now PERMANENTLY LOCKED!
     env.set_clock(START_SLOT + 100, START_TS + 7_200);
@@ -1066,8 +451,11 @@ fn blind_envelope1_technical_scoring_locks_at_reveal_and_blocks_score_inflation(
     assert_ok(env.reveal_bid(&unscored_unilateral, tender, 900_000, pu, su));
     assert_ok(env.reveal_bid(&qualified_vendor, tender, 1_500_000, pq, sq));
 
+    // Only a score co-signed BELOW the floor excludes a bid. The issuer's unconfirmed 91 does
+    // not count either way, so unscored_unilateral stays eligible (exclusion needs both officials).
     assert!(!env.fetch_bid(&bid_l).meets_tech_score);
-    assert!(!env.fetch_bid(&bid_u).meets_tech_score);
+    assert!(env.fetch_bid(&bid_u).meets_tech_score);
+    assert!(!env.fetch_bid(&bid_u).tech_scored);
     assert!(env.fetch_bid(&bid_q).meets_tech_score);
 
     env.set_clock(START_SLOT + 200, START_TS + 10_800);
@@ -1075,10 +463,11 @@ fn blind_envelope1_technical_scoring_locks_at_reveal_and_blocks_score_inflation(
 
     let t = env.fetch_tender(&tender);
     assert!(t.has_winner);
-    assert_eq!(t.winner, qualified_vendor.pubkey());
-    assert_eq!(t.winning_amount, 1_500_000);
+    assert_eq!(t.winner, unscored_unilateral.pubkey());
+    assert_eq!(t.winning_amount, 900_000);
+    assert_eq!(t.runner_up_amount, 1_500_000);
     assert_eq!(t.revealed_count, 3);
-    assert_eq!(t.eligible_revealed_count, 1);
+    assert_eq!(t.eligible_revealed_count, 2);
 
     // All 3 honest revealers reclaim 100% of their bonds (even non-qualifying technical scores!)
     assert_ok(env.claim_bond(&low_quality_cheap, low_quality_cheap.pubkey(), tender));
@@ -1155,13 +544,17 @@ fn bonded_escrow_refunds_honest_bidders_and_slashes_ghost_bidder() {
     // Cannot slash honest revealer
     let h1_bid = bid_pda(&tender, &honest1.pubkey());
     assert_err(
-        env.slash_unrevealed_bond(&honest2, issuer.pubkey(), tender, h1_bid),
+        env.slash_unrevealed_bond(&honest2, tender, h1_bid),
         BidSealError::BidNotUnrevealed,
     );
 
-    // Permissionless slash sends ghost bidder's 50 USDC bond to issuer ATA
-    assert_ok(env.slash_unrevealed_bond(&honest2, issuer.pubkey(), tender, ghost_bid));
-    assert_eq!(env.token_balance(&issuer.pubkey()), 50 * USDC);
+    // Permissionless slash BURNS the ghost bidder's 50 USDC bond: it is never paid to the
+    // issuer (or anyone), so nobody profits from a bid that stays sealed.
+    let supply_before = env.mint_supply();
+    assert_ok(env.slash_unrevealed_bond(&honest2, tender, ghost_bid));
+    assert_eq!(env.token_balance(&issuer.pubkey()), 0);
+    assert_eq!(env.token_balance(&honest2.pubkey()), 100 * USDC);
+    assert_eq!(env.mint_supply(), supply_before - 50 * USDC);
     assert_eq!(env.token_balance(&tender), 0);
     assert_eq!(env.fetch_bid(&ghost_bid).status, BidStatus::Forfeited);
 }

@@ -1,11 +1,15 @@
 /**
- * Local Solana-faithful state machine mirror of `programs/bidseal`.
+ * BidSeal SIMULATOR: an in-browser (localStorage) model of the rules in `programs/bidseal`.
  *
- * Implements all 14 Anchor instructions, 3 bidding modes (LowestBidWins,
- * HighestBidWins, VickreySecondPrice), 150-byte SHA-256 commitments,
- * dual-signed blind Envelope-1 technical scoring (0..=100) & disqualification,
- * order-invariant clearing price calculation, SPL bond escrow/slashing, and
- * exact Anchor custom error codes (6000..6038).
+ * Nothing in this file talks to Solana. It mirrors the program's 16 instructions, its 3 bidding
+ * modes (LowestBidWins, HighestBidWins, VickreySecondPrice), the 150-byte SHA-256 seal (same bytes
+ * as `programs/bidseal/src/crypto.rs`), co-signed technical scores and disqualifications, the
+ * clearing-price rules, simulated bond accounting, and the program's custom error names and codes
+ * (checked against the IDL in `idl-parity.test.ts`). Codes >= 6099 are simulator-only checks.
+ *
+ * Every engine action is a pure function: it clones the store and either returns a new store or
+ * throws a `BidSealProgramError`. UI code must call actions through `runEngineAction` (or the
+ * store context's `runAction`), never inside a React state updater.
  */
 
 import { Keypair, PublicKey } from "@solana/web3.js";
@@ -26,6 +30,9 @@ export type TenderStatus = "Active" | "Finalized" | "Cancelled";
 export type BidStatus = "Committed" | "Disqualified" | "Revealed" | "Forfeited";
 export type TenderPhase = "Commit" | "TechnicalReview" | "Reveal" | "Finalizable" | "Finalized" | "Cancelled";
 
+/** First code used for checks that exist only in the simulator (not in the program's IDL). */
+export const SIMULATOR_ONLY_ERROR_CODE_START = 6099;
+
 export class BidSealProgramError extends Error {
   constructor(
     public readonly code: number,
@@ -33,6 +40,73 @@ export class BidSealProgramError extends Error {
     message: string,
   ) {
     super(message);
+    this.name = "BidSealProgramError";
+  }
+
+  /** True when the deployed program has a custom error with the same name and code. */
+  get matchesProgramError(): boolean {
+    return this.code >= 6000 && this.code < SIMULATOR_ONLY_ERROR_CODE_START;
+  }
+}
+
+/** A refused simulator action, in a shape the UI can show inline. */
+export interface EngineFailure {
+  /** Short headline, e.g. "Refused: InsiderCannotBid (error 6010)". */
+  title: string;
+  /** The rule's message. */
+  message: string;
+  /** Custom error code (6000+), or null for unexpected errors. */
+  code: number | null;
+  /** Error name, e.g. "InsiderCannotBid", or null for unexpected errors. */
+  name: string | null;
+  /** True when the deployed program refuses the same action with the same error name and code. */
+  matchesProgramError: boolean;
+}
+
+export type EngineOutcome<T> =
+  | { ok: true; store: BidSealStore; value: T }
+  | { ok: false; error: EngineFailure };
+
+/** Converts anything an engine action throws into an inline, human-readable refusal. */
+export function describeEngineError(err: unknown): EngineFailure {
+  if (err instanceof BidSealProgramError) {
+    return {
+      title: `Refused: ${err.nameCode} (error ${err.code})`,
+      message: err.message,
+      code: err.code,
+      name: err.nameCode,
+      matchesProgramError: err.matchesProgramError,
+    };
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  return {
+    title: "Action failed",
+    message: message || "Unknown error.",
+    code: null,
+    name: null,
+    matchesProgramError: false,
+  };
+}
+
+/**
+ * Runs one engine action against `store` and never throws.
+ *
+ * `fn` may return either the next store, or `{ store, value }` when the caller needs a result (for
+ * example the tender that `createTenderAction` created). The input store is never mutated, so on
+ * failure the caller simply keeps the old state and shows `error`.
+ */
+export function runEngineAction<T = undefined>(
+  store: BidSealStore,
+  fn: (prev: BidSealStore) => BidSealStore | { store: BidSealStore; value: T },
+): EngineOutcome<T> {
+  try {
+    const result = fn(store);
+    if (result && typeof result === "object" && "store" in result && "value" in result) {
+      return { ok: true, store: result.store, value: result.value };
+    }
+    return { ok: true, store: result as BidSealStore, value: undefined as T };
+  } catch (err) {
+    return { ok: false, error: describeEngineError(err) };
   }
 }
 
@@ -77,9 +151,20 @@ export const ERRORS = {
   UnauthorizedAuditor: [6038, "UnauthorizedAuditor", "Only the independent auditor can perform this action."],
   UnauthorizedRelayer: [6039, "UnauthorizedRelayer", "Only the tender's authorized Pollar relayer can submit managed Google-account actions."],
   BondBoxInsufficient: [6040, "BondBoxInsufficient", "Bidder's personal deposit box does not hold the required refundable bid bond yet."],
+  // No longer returned by the program (reveal_bid is permissionless since fix S2a); kept for code parity.
   UnauthorizedRevealSigner: [6041, "UnauthorizedRevealSigner", "Only the bidder (or the authorized relayer for a managed Google account) can reveal this bid."],
-  DuplicateBid: [6099, "AccountAlreadyInUse", "Bidder PDA already exists: one sealed bid per bidder per tender."],
+  TechnicalScoreAlreadyConfirmed: [6042, "TechnicalScoreAlreadyConfirmed", "This bid's technical score was already co-signed by the issuer and the auditor; it is final."],
+  InvalidWindowLength: [6043, "InvalidWindowLength", "Each phase (commit, blind review, reveal) must last at least 60 seconds and at most 30 days."],
+  UnsupportedBondMint: [6044, "UnsupportedBondMint", "Bid bonds must use the program's supported bond mint (devnet USDC)."],
+  BidAlreadyCommitted: [6045, "BidAlreadyCommitted", "This bidder already has a sealed bid in this tender."],
+  // Simulator-only check: the relayer path (commit_managed_bid / sweep_bonded_bid) uses a plain `init`,
+  // so on Solana a second managed bid for the same key fails in the System program instead.
+  DuplicateBid: [6099, "AccountAlreadyInUse", "This bidder already has a sealed bid on this tender (one bid per bidder)."],
 } as const;
+
+/** Program limits on each phase length (programs/bidseal/src/constants.rs, fix S7). */
+export const MIN_PHASE_SECS = 60;
+export const MAX_PHASE_SECS = 30 * 24 * 60 * 60;
 
 function fail(entry: readonly [number, string, string]): never {
   throw new BidSealProgramError(entry[0], entry[1], entry[2]);
@@ -100,7 +185,7 @@ export interface BidRecord {
   tenderAddress: string;
   bidder: string;
   bidderName: string;
-  /** True if submitted gaslessly via Pollar Google sign-in + personal deposit box. */
+  /** True for a Google (Pollar preview) bid, which the program would let the relayer submit and reveal. */
   managed?: boolean;
   commitment: string;
   technicalHash: string;
@@ -127,14 +212,18 @@ export interface BidRecord {
   bondSettled: boolean;
 }
 
+/**
+ * One simulator event. `timestamp` and `slot` are simulated values; there is deliberately no
+ * transaction signature, because nothing here is sent to Solana.
+ */
 export interface AuditLogEntry {
   id: string;
   timestamp: number;
   slot: number;
+  /** Name of the program instruction this simulator step mirrors. */
   instruction: string;
   actor: string;
   summary: string;
-  txHash: string;
   ok: boolean;
   errorCode?: string;
 }
@@ -181,8 +270,28 @@ export interface BidSealStore {
   slot: number;
   actors: DemoActor[];
   tenders: TenderRecord[];
-  /** Browser-local secret vault (NEVER sent on-chain or to issuer/auditor). Key: `${tenderAddress}:${bidder}` */
+  /**
+   * Seal receipts (amount + salt) kept in this browser's localStorage. Key: `${tenderAddress}:${bidder}`.
+   * The UI shows a receipt only to its own bidder persona.
+   */
   localReceipts: Record<string, SealReceipt>;
+}
+
+/** Basic shape check for a store loaded from localStorage (old or corrupt data is discarded). */
+export function isValidStoreShape(value: unknown): value is BidSealStore {
+  if (!value || typeof value !== "object") return false;
+  const s = value as Partial<BidSealStore>;
+  return (
+    typeof s.nowSec === "number" &&
+    typeof s.slot === "number" &&
+    Array.isArray(s.actors) &&
+    Array.isArray(s.tenders) &&
+    !!s.localReceipts &&
+    typeof s.localReceipts === "object" &&
+    s.tenders.every(
+      (t) => !!t && typeof t === "object" && typeof t.id === "string" && Array.isArray(t.bids) && Array.isArray(t.auditLog),
+    )
+  );
 }
 
 /** Deterministic demo pubkeys derived from fixed seeds so demo state is stable across reloads. */
@@ -195,7 +304,7 @@ export function seededPubkey(tag: string): string {
   return Keypair.fromSeed(seed).publicKey.toBase58();
 }
 
-/** Derives the exact on-chain Pollar per-bidder deposit box PDA `["bond_box", tender, bidder]`. */
+/** Derives the program's per-bidder deposit box PDA `["bond_box", tender, bidder]` (address math only). */
 export function deriveBondBoxPda(tenderAddress: string, bidderAddress: string): string {
   const programKey = new PublicKey(BIDSEAL_PROGRAM_ID);
   const tenderKey = new PublicKey(tenderAddress);
@@ -215,10 +324,6 @@ export function getTenderPhase(t: TenderRecord, nowSec: number): TenderPhase {
   return "Finalizable";
 }
 
-function makeTxHash(seed: string): string {
-  return sha256Hex(seed).slice(0, 44);
-}
-
 export function createInitialStore(): BidSealStore {
   const baseNow = 1_800_000_000;
   let slot = 10_000;
@@ -230,7 +335,7 @@ export function createInitialStore(): BidSealStore {
       role: "observer",
       pubkey: seededPubkey("observer"),
       usdcBalance: 0,
-      org: "Open Contracting Transparency Network",
+      org: "Public watchdog (demo persona)",
     },
     {
       id: "issuer",
@@ -238,7 +343,7 @@ export function createInitialStore(): BidSealStore {
       role: "issuer",
       pubkey: seededPubkey("issuer"),
       usdcBalance: 0,
-      org: "Global Infrastructure & Cloud Consortium",
+      org: "Buying agency (demo persona)",
     },
     {
       id: "auditor",
@@ -246,7 +351,7 @@ export function createInitialStore(): BidSealStore {
       role: "auditor",
       pubkey: seededPubkey("auditor"),
       usdcBalance: 0,
-      org: "ISO-37001 Anti-Bribery Oversight Witness",
+      org: "Independent audit board (demo persona)",
     },
     {
       id: "vendor_a",
@@ -278,7 +383,7 @@ export function createInitialStore(): BidSealStore {
       role: "vendor",
       pubkey: seededPubkey("vendor_ghost"),
       usdcBalance: 2_500,
-      org: "Unverified Offshore Bidder",
+      org: "Unverified bidder (demo persona)",
     },
   ];
 
@@ -341,8 +446,7 @@ export function createInitialStore(): BidSealStore {
       slot,
       instruction: tender.bondAmount > 0 ? "commit_bonded_bid" : "commit_bid",
       actor: vendor.name,
-      summary: `Submitted blind SHA-256 seal ${commitment.slice(0, 12)}… (price hidden)${tender.bondAmount > 0 ? ` + locked ${tender.bondAmount} ${tender.currency} bond` : ""}`,
-      txHash: makeTxHash(`${tender.address}:${vendor.pubkey}:commit`),
+      summary: `Submitted sealed bid ${commitment.slice(0, 12)}… (price hidden)${tender.bondAmount > 0 ? ` + ${tender.bondAmount} ${tender.currency} simulated bond` : ""}`,
       ok: true,
     });
 
@@ -368,8 +472,8 @@ export function createInitialStore(): BidSealStore {
   const req1 = [
     "RFP REF: GICC-2026-AI-512",
     "Scope: Supply, liquid-cool, and commission a 512x NVIDIA H200 GPU training cluster with InfiniBand NDR fabric (99.95% SLA).",
-    "Mandatory Envelope-1 Quality Floor: Minimum 75/100 dual-signed blind technical score (ISO-27001, Tier-III uptime references, 24/7 global hardware spares).",
-    "Evaluation Rule: Lowest compliant financial bid among technically qualified vendors (>= 75/100). Budget range: 8,000,000 - 18,000,000 USD.",
+    "Technical floor: a technical score co-signed below 75/100 excludes the bid (ISO-27001, Tier-III uptime references, 24/7 global hardware spares).",
+    "Evaluation rule: lowest valid price among bids not excluded by the technical floor. Budget range: 8,000,000 - 18,000,000 USD.",
   ].join("\n");
   const t1Address = seededPubkey("tender:1");
   const t1: TenderRecord = {
@@ -382,7 +486,7 @@ export function createInitialStore(): BidSealStore {
     auditorName: auditor.name,
     title: "Enterprise AI Cluster — 512x H200 GPUs",
     description:
-      "Two-envelope enterprise RFP with a mandatory 75/100 blind technical quality floor (World Bank / Bonfire QCBS flow). Prices are 100% sealed while evaluators score technical dossiers.",
+      "Minimum technical score (75/100), then lowest price, similar to World Bank Least-Cost Selection. Prices stay sealed while the issuer and auditor score the technical offers.",
     requirementsText: req1,
     requirementsHash: sha256Hex(req1),
     currency: "USD",
@@ -408,7 +512,6 @@ export function createInitialStore(): BidSealStore {
         instruction: "create_tender",
         actor: issuer.name,
         summary: `Froze requirements hash ${sha256Hex(req1).slice(0, 12)}… (LowestBidWins, min tech score 75/100, USD)`,
-        txHash: makeTxHash("t1:init"),
         ok: true,
       },
     ],
@@ -485,7 +588,6 @@ export function createInitialStore(): BidSealStore {
       instruction: "confirm_technical_score",
       actor: auditor.name,
       summary: "Co-signed blind Envelope-1 technical score 88/100 for Helios Compute Systems (PASS >= 75)",
-      txHash: makeTxHash("t1:score:a"),
       ok: true,
     },
     {
@@ -495,7 +597,6 @@ export function createInitialStore(): BidSealStore {
       instruction: "confirm_technical_score",
       actor: auditor.name,
       summary: "Co-signed blind Envelope-1 technical score 54/100 for Apex Shell Ventures (BELOW 75 floor)",
-      txHash: makeTxHash("t1:score:g"),
       ok: true,
     },
     {
@@ -505,7 +606,6 @@ export function createInitialStore(): BidSealStore {
       instruction: "propose_technical_score",
       actor: issuer.name,
       summary: "Proposed blind score 91/100 for Nordic Grid Technologies (awaiting Independent Auditor co-sign)",
-      txHash: makeTxHash("t1:score:b:prop"),
       ok: true,
     },
   );
@@ -514,8 +614,8 @@ export function createInitialStore(): BidSealStore {
   const req2 = [
     "AUCTION REF: SPEC-5G-2026-EU7",
     "Asset: 40 MHz Mid-Band 5G Regional Spectrum Block (3.5 GHz band, 15-year commercial license).",
-    "Auction Mechanism: Nobel-winning VICKREY SECOND-PRICE SEALED AUCTION — highest compliant bidder wins and pays the SECOND-HIGHEST valid bid (or 85,000 USDC reserve if sole bidder).",
-    "Anti-Griefing Escrow: 500 USDC refundable SPL bid bond locked in Solana PDA vault. Honest revealers reclaim 100%; non-revealers are slashed.",
+    "Auction mechanism: Vickrey (second-price) sealed auction. The highest valid bid wins and pays the second-highest valid bid, or the 85,000 USDC reserve if it is the only valid bid.",
+    "Bid bond (simulated): 500 test USDC per bid. Bidders who reveal get it back; the bonds of unrevealed bids are burned.",
   ].join("\n");
   const t2Address = seededPubkey("tender:2");
   const t2: TenderRecord = {
@@ -528,7 +628,7 @@ export function createInitialStore(): BidSealStore {
     auditorName: auditor.name,
     title: "5G Regional Spectrum Block (Vickrey Auction)",
     description:
-      "Bonded Vickrey second-price sealed auction with 500 USDC refundable escrow. Highest bid wins but clears at the #2 bid — incentivizing 100% truthful bidding. Commit phase is OPEN!",
+      "Vickrey (second-price) sealed auction with a 500 USDC simulated bond. The highest valid bid wins and pays the second-highest; in the textbook private-value model, bidding your true value is a weakly dominant strategy. Bidding is open.",
     requirementsText: req2,
     requirementsHash: sha256Hex(req2),
     currency: "USDC",
@@ -553,8 +653,7 @@ export function createInitialStore(): BidSealStore {
         slot: slot++,
         instruction: "create_bonded_tender",
         actor: issuer.name,
-        summary: "Froze Vickrey auction terms + PDA bond vault (500 USDC bond, 85,000 USDC reserve)",
-        txHash: makeTxHash("t2:init"),
+        summary: "Published Vickrey auction terms (500 USDC simulated bond, 85,000 USDC reserve)",
         ok: true,
       },
     ],
@@ -589,11 +688,11 @@ export function createInitialStore(): BidSealStore {
     ),
   );
 
-  // Tender 3: Already-Finalized Global Reference Audit Case (Ready for OECD Analytics + OCDS Bundle Export!)
+  // Tender 3: an already-finalized tender (shows revealed seals, red-flag heuristics and the JSON export)
   const req3 = [
     "TENDER REF: PORT-RTM-2026-CRANE-09",
     "Scope: Supply & retrofit 12 autonomous electric yard cranes with lidar collision avoidance and fleet telemetry.",
-    "Rule: Lowest compliant bid among vendors scoring >= 70/100 blind technical quality. Max budget: 4,500,000 EUR.",
+    "Rule: lowest valid bid; a technical score co-signed below 70/100 excludes a bid. Max budget: 4,500,000 EUR.",
   ].join("\n");
   const t3Address = seededPubkey("tender:3");
   const t3: TenderRecord = {
@@ -606,7 +705,7 @@ export function createInitialStore(): BidSealStore {
     auditorName: auditor.name,
     title: "European Port Autonomous Crane Fleet RFP",
     description:
-      "Completed & publicly audited procurement showing verified 150-byte seals, dual-signed blind technical scores, live OECD bid-rigging diagnostics, and 1-click OCDS JSON export.",
+      "A finished tender: revealed seals, co-signed technical scores, red-flag heuristics (inspired by the OECD checklist) and an OCDS-inspired JSON export.",
     requirementsText: req3,
     requirementsHash: sha256Hex(req3),
     currency: "EUR",
@@ -631,8 +730,7 @@ export function createInitialStore(): BidSealStore {
         slot: slot++,
         instruction: "create_tender",
         actor: issuer.name,
-        summary: "Froze autonomous crane RFP on-chain (LowestBidWins, min tech 70/100, max 4,500,000 EUR)",
-        txHash: makeTxHash("t3:init"),
+        summary: "Published crane tender (LowestBidWins, min tech 70/100, max 4,500,000 EUR)",
         ok: true,
       },
     ],
@@ -704,7 +802,6 @@ export function createInitialStore(): BidSealStore {
       instruction: "reveal_bid",
       actor: va.name,
       summary: "Verified 150-byte SHA-256 seal → revealed 3,850,000 EUR (Tech 84/100 PASS)",
-      txHash: makeTxHash("t3:rev:a"),
       ok: true,
     },
     {
@@ -714,7 +811,6 @@ export function createInitialStore(): BidSealStore {
       instruction: "reveal_bid",
       actor: vb.name,
       summary: "Verified 150-byte SHA-256 seal → revealed 3,420,000 EUR (Tech 92/100 PASS · NEW LEADER)",
-      txHash: makeTxHash("t3:rev:b"),
       ok: true,
     },
     {
@@ -724,7 +820,6 @@ export function createInitialStore(): BidSealStore {
       instruction: "reveal_bid",
       actor: vc.name,
       summary: "Verified 150-byte SHA-256 seal → revealed 3,910,000 EUR (Tech 81/100 PASS)",
-      txHash: makeTxHash("t3:rev:c"),
       ok: true,
     },
     {
@@ -734,7 +829,6 @@ export function createInitialStore(): BidSealStore {
       instruction: "finalize_tender",
       actor: "Public Auditor / Watchdog",
       summary: "Permissionless finalize → Winner: Nordic Grid Technologies at 3,420,000 EUR (Runner-up: 3,850,000 EUR)",
-      txHash: makeTxHash("t3:fin"),
       ok: true,
     },
     {
@@ -744,7 +838,6 @@ export function createInitialStore(): BidSealStore {
       instruction: "mark_unrevealed",
       actor: "Public Auditor / Watchdog",
       summary: "Flagged Apex Shell Ventures as Forfeited (failed to reveal sealed bid)",
-      txHash: makeTxHash("t3:forfeit"),
       ok: true,
     },
   );
@@ -813,7 +906,7 @@ export function ensureUserActorAction(
   return next;
 }
 
-/** Credits free test USDC from the devnet demo faucet so newly logged-in Google/Phantom users can test bonded tenders. */
+/** Adds simulated test USDC to an account's simulator balance (no tokens are minted or sent anywhere). */
 export function claimTestUsdcAction(
   store: BidSealStore,
   params: { pubkey: string; amount?: number },
@@ -828,7 +921,7 @@ export function claimTestUsdcAction(
       role: "vendor",
       pubkey: params.pubkey,
       usdcBalance: 0,
-      org: "Verified Organization",
+      org: "Simulator account",
     };
     next.actors.unshift(actor);
   }
@@ -870,6 +963,9 @@ export function createTenderAction(
   if (params.commitDurationSec <= 0 || params.techReviewDurationSec < 0 || params.revealDurationSec <= 0) {
     fail(ERRORS.InvalidSchedule);
   }
+  for (const length of [params.commitDurationSec, params.techReviewDurationSec, params.revealDurationSec]) {
+    if (length < MIN_PHASE_SECS || length > MAX_PHASE_SECS) fail(ERRORS.InvalidWindowLength);
+  }
   if (params.minAmount > 0 && params.maxAmount > 0 && params.minAmount > params.maxAmount) {
     fail(ERRORS.InvalidAmountBounds);
   }
@@ -894,7 +990,7 @@ export function createTenderAction(
     auditor: params.auditorPubkey,
     auditorName: auditorActor?.name ?? "Auditor",
     title,
-    description: params.description.trim() || "Cryptographically sealed two-envelope tender on Solana.",
+    description: params.description.trim() || "Sealed-bid tender (simulator).",
     requirementsText: params.requirementsText.trim(),
     requirementsHash: reqHash,
     currency,
@@ -920,7 +1016,6 @@ export function createTenderAction(
         instruction: params.bondAmount > 0 ? "create_bonded_tender" : "create_tender",
         actor: issuerActor?.name ?? params.issuerPubkey,
         summary: `Froze requirements hash ${reqHash.slice(0, 12)}… (${params.mode}${minTech > 0 ? `, min tech ${minTech}/100` : ""}, ${params.bondAmount > 0 ? `${params.bondAmount} ${currency} bond` : "Records-Only"})`,
-        txHash: makeTxHash(`create:${address}:${next.slot}`),
         ok: true,
       },
     ],
@@ -953,10 +1048,46 @@ export function commitBidAction(
   }
   if (!params.commitment || /^0+$/.test(params.commitment)) fail(ERRORS.InvalidCommitment);
   if (!params.technicalHash || /^0+$/.test(params.technicalHash)) fail(ERRORS.InvalidTechnicalHash);
-  if (tender.bids.some((b) => b.bidder === params.bidderPubkey)) fail(ERRORS.DuplicateBid);
 
   const actor = findActor(next, params.bidderPubkey);
   const isManaged = Boolean(params.managed || actor?.authKind === "pollar");
+
+  const existing = tender.bids.find((b) => b.bidder === params.bidderPubkey);
+  if (existing) {
+    // Relayer path: plain `init` on-chain, so a second managed bid fails (simulator-only code).
+    if (isManaged) fail(ERRORS.DuplicateBid);
+    // Fix S5: a bid the key's owner signed can never be replaced...
+    if (!existing.managed || existing.status !== "Committed") fail(ERRORS.BidAlreadyCommitted);
+    // ...but the owner replaces a relayer-created (managed) bid before the deadline. Reviews of the
+    // replaced dossier are void; an already-credited bond stays locked (no second bond).
+    next.slot += 3;
+    existing.managed = false;
+    existing.commitment = params.commitment.toLowerCase();
+    existing.technicalHash = params.technicalHash.toLowerCase();
+    existing.technicalSummary = params.technicalSummary.trim() || "Technical dossier hash attached.";
+    existing.committedAt = next.nowSec;
+    existing.committedSlot = next.slot;
+    existing.disqualificationProposed = false;
+    existing.disqualificationReason = undefined;
+    existing.disqualificationReasonHash = undefined;
+    existing.proposedTechScore = undefined;
+    existing.techScoreProposed = false;
+    existing.techScoreEvidence = undefined;
+    existing.techScoreEvidenceHash = undefined;
+    existing.techScore = undefined;
+    existing.techScored = false;
+    tender.auditLog.push({
+      id: `log-replace-${next.slot}`,
+      timestamp: next.nowSec,
+      slot: next.slot,
+      instruction: tender.bondAmount > 0 ? "commit_bonded_bid" : "commit_bid",
+      actor: existing.bidderName,
+      summary: `Owner replaced a relayer-created bid with its own signed seal ${existing.commitment.slice(0, 12)}…`,
+      ok: true,
+    });
+    if (params.receipt) next.localReceipts[`${tender.address}:${params.bidderPubkey}`] = params.receipt;
+    return next;
+  }
 
   if (tender.bondAmount > 0) {
     if (isManaged && params.bondBoxSwept === false) {
@@ -1009,9 +1140,8 @@ export function commitBidAction(
     instruction: ixName,
     actor: bid.bidderName,
     summary: isManaged
-      ? `Pollar Google gasless seal ${bid.commitment.slice(0, 12)}… committed${tender.bondAmount > 0 ? ` via personal bond_box PDA (${tender.bondAmount} ${tender.currency})` : " (0 SOL gas)"}`
-      : `Sealed bid hash ${bid.commitment.slice(0, 12)}… committed (financial amount completely hidden)`,
-    txHash: makeTxHash(`commit:${tender.address}:${bid.bidder}:${next.slot}`),
+      ? `Google (preview) sealed bid ${bid.commitment.slice(0, 12)}… recorded as a relayer submission${tender.bondAmount > 0 ? ` with a ${tender.bondAmount} ${tender.currency} simulated bond` : ""}`
+      : `Sealed bid ${bid.commitment.slice(0, 12)}… committed (price hidden)`,
     ok: true,
   });
 
@@ -1040,6 +1170,8 @@ export function proposeTechnicalScoreAction(
 
   const bid = tender.bids.find((b) => b.bidder === params.bidderPubkey);
   if (!bid || bid.status !== "Committed") fail(ERRORS.BidNotCommitted);
+  // Fix S1: once the auditor has co-signed, the score is final (re-proposing used to void it).
+  if (bid.techScored) fail(ERRORS.TechnicalScoreAlreadyConfirmed);
   if (!Number.isInteger(params.score) || params.score < 0 || params.score > 100) {
     fail(ERRORS.InvalidTechnicalScore);
   }
@@ -1050,7 +1182,6 @@ export function proposeTechnicalScoreAction(
   bid.techScoreProposed = true;
   bid.techScoreEvidence = params.evidenceText.trim();
   bid.techScoreEvidenceHash = evidenceHash;
-  bid.techScored = false;
 
   next.slot += 2;
   tender.auditLog.push({
@@ -1060,7 +1191,6 @@ export function proposeTechnicalScoreAction(
     instruction: "propose_technical_score",
     actor: tender.issuerName,
     summary: `Proposed blind Envelope-1 score ${params.score}/100 for ${bid.bidderName} (awaiting Auditor co-signature)`,
-    txHash: makeTxHash(`propscore:${tender.address}:${bid.bidder}:${next.slot}`),
     ok: true,
   });
   return next;
@@ -1100,7 +1230,6 @@ export function confirmTechnicalScoreAction(
     instruction: "confirm_technical_score",
     actor: tender.auditorName,
     summary: `Co-signed blind score ${params.score}/100 for ${bid.bidderName} before financial prices opened`,
-    txHash: makeTxHash(`confscore:${tender.address}:${bid.bidder}:${next.slot}`),
     ok: true,
   });
   return next;
@@ -1132,7 +1261,6 @@ export function proposeDisqualificationAction(
     instruction: "propose_disqualification",
     actor: tender.issuerName,
     summary: `Proposed blind Envelope-1 disqualification for ${bid.bidderName} (awaiting independent Auditor confirmation)`,
-    txHash: makeTxHash(`propdq:${tender.address}:${bid.bidder}:${next.slot}`),
     ok: true,
   });
   return next;
@@ -1162,7 +1290,6 @@ export function confirmDisqualificationAction(
     instruction: "confirm_disqualification",
     actor: tender.auditorName,
     summary: `Co-signed blind Envelope-1 disqualification for ${bid.bidderName} before prices were revealed`,
-    txHash: makeTxHash(`confdq:${tender.address}:${bid.bidder}:${next.slot}`),
     ok: true,
   });
   return next;
@@ -1173,7 +1300,6 @@ export function revealBidAction(
   params: {
     tenderId: string;
     bidderPubkey: string;
-    signerPubkey?: string;
     amount: number;
     proposalHash: string;
     proposalSummary?: string;
@@ -1188,9 +1314,8 @@ export function revealBidAction(
 
   const bid = tender.bids.find((b) => b.bidder === params.bidderPubkey);
   if (!bid) throw new BidSealProgramError(6101, "BidNotFound", "No sealed commitment found for this bidder.");
-  if (params.signerPubkey && params.signerPubkey !== bid.bidder && !bid.managed) {
-    fail(ERRORS.UnauthorizedRevealSigner);
-  }
+  // Fix S2a: reveal is permissionless. The preimage binds tender + bidder + amount + proposal + salt,
+  // so whoever holds the receipt can open the bid, but only exactly as it was sealed.
   if (bid.status === "Disqualified") fail(ERRORS.BidderDisqualified);
   if (bid.status !== "Committed") fail(ERRORS.AlreadyRevealed);
   if (!Number.isInteger(params.amount) || params.amount <= 0) fail(ERRORS.InvalidBidAmount);
@@ -1205,13 +1330,14 @@ export function revealBidAction(
   if (expected !== bid.commitment) fail(ERRORS.CommitmentMismatch);
 
   const meetsBounds = amountMeetsBounds(BigInt(params.amount), BigInt(tender.minAmount), BigInt(tender.maxAmount));
+  // Fix S1: only a score co-signed BELOW the floor excludes a bid; unscored or one-signature bids stay eligible.
   const meetsTechScore =
-    tender.minTechnicalScore === 0 || (bid.techScored && (bid.techScore ?? 0) >= tender.minTechnicalScore);
+    tender.minTechnicalScore === 0 || !bid.techScored || (bid.techScore ?? 0) >= tender.minTechnicalScore;
 
   bid.status = "Revealed";
   bid.revealedAmount = params.amount;
   bid.revealedProposalHash = params.proposalHash.toLowerCase();
-  bid.revealedProposalSummary = params.proposalSummary ?? "Proposal hash verified on-chain.";
+  bid.revealedProposalSummary = params.proposalSummary ?? "Proposal hash matched the seal.";
   bid.revealedAt = next.nowSec;
   bid.meetsBounds = meetsBounds;
   bid.meetsTechScore = meetsTechScore;
@@ -1264,7 +1390,7 @@ export function revealBidAction(
 
   next.slot += 2;
   const note = !meetsTechScore
-    ? ` (ineligible: blind tech score ${bid.techScored ? `${bid.techScore}` : "unconfirmed"} < ${tender.minTechnicalScore})`
+    ? ` (ineligible: co-signed technical score ${bid.techScore} < ${tender.minTechnicalScore})`
     : !meetsBounds
       ? " (outside budget/reserve)"
       : isLeader
@@ -1280,7 +1406,6 @@ export function revealBidAction(
     instruction: "reveal_bid",
     actor: bid.bidderName,
     summary: `Unsealed & verified 150-byte hash → ${params.amount.toLocaleString("en-US")} ${tender.currency}${note}`,
-    txHash: makeTxHash(`reveal:${tender.address}:${bid.bidder}:${next.slot}`),
     ok: true,
   });
   return next;
@@ -1309,7 +1434,6 @@ export function finalizeTenderAction(
         ? `Finalized permissionlessly → Winner: ${tender.winnerName} (Bid ${tender.winningAmount?.toLocaleString("en-US")} ${tender.currency}, Vickrey Clearing Price: ${tender.clearingAmount?.toLocaleString("en-US")} ${tender.currency})`
         : `Finalized permissionlessly → Winner: ${tender.winnerName} (${tender.winningAmount?.toLocaleString("en-US")} ${tender.currency})`
       : "Finalized permissionlessly → No compliant bids met technical & reserve rules",
-    txHash: makeTxHash(`fin:${tender.address}:${next.slot}`),
     ok: true,
   });
   return next;
@@ -1341,8 +1465,7 @@ export function claimBondAction(
     slot: next.slot,
     instruction: "claim_bond",
     actor: bid.bidderName,
-    summary: `Refunded ${bid.bondLocked} ${tender.currency} bond strictly to ${bid.bidderName}'s own token account`,
-    txHash: makeTxHash(`claim:${tender.address}:${bid.bidder}:${next.slot}`),
+    summary: `Refunded ${bid.bondLocked} ${tender.currency} simulated bond to ${bid.bidderName}`,
     ok: true,
   });
   return next;
@@ -1362,9 +1485,8 @@ export function forfeitOrSlashAction(
   bid.status = "Forfeited";
   bid.bondSettled = true;
   if (slashed > 0) {
+    // The program burns slashed bonds (they used to be paid to the issuer): nobody receives them.
     tender.vaultBalance -= slashed;
-    const issuerActor = findActor(next, tender.issuer);
-    if (issuerActor) issuerActor.usdcBalance += slashed;
   }
 
   next.slot += 2;
@@ -1377,9 +1499,8 @@ export function forfeitOrSlashAction(
     actor: caller?.name ?? "Permissionless Caller",
     summary:
       slashed > 0
-        ? `Slashed ghost bidder ${bid.bidderName}: ${slashed} ${tender.currency} bond forfeited to issuer`
-        : `Permanently stamped unrevealed ghost bidder ${bid.bidderName} as Forfeited`,
-    txHash: makeTxHash(`slash:${tender.address}:${bid.bidder}:${next.slot}`),
+        ? `Unrevealed bid by ${bid.bidderName}: ${slashed} ${tender.currency} simulated bond burned (nobody receives it)`
+        : `Marked the unrevealed bid by ${bid.bidderName} as forfeited`,
     ok: true,
   });
   return next;
@@ -1404,26 +1525,62 @@ export function cancelTenderAction(
     instruction: "cancel_tender",
     actor: tender.issuerName,
     summary: "Tender cancelled cleanly before any bids were submitted",
-    txHash: makeTxHash(`cancel:${tender.address}:${next.slot}`),
     ok: true,
   });
   return next;
 }
 
-export function jumpToPhase(
-  store: BidSealStore,
-  tenderId: string,
-  target: "Commit" | "TechnicalReview" | "Reveal" | "Finalizable",
-): BidSealStore {
+export type PhaseJumpTarget = "Commit" | "TechnicalReview" | "Reveal" | "Finalizable";
+
+const PHASE_ORDER: Record<PhaseJumpTarget, number> = { Commit: 0, TechnicalReview: 1, Reveal: 2, Finalizable: 3 };
+
+/**
+ * True when the simulator clock can fast-forward this tender to `target`. Like Solana's clock, the
+ * simulator clock only moves forward, so a closed phase can never be reopened.
+ */
+export function canJumpToPhase(store: BidSealStore, tenderId: string, target: PhaseJumpTarget): boolean {
+  const tender = store.tenders.find((x) => x.id === tenderId || x.address === tenderId);
+  if (!tender || tender.status !== "Active") return false;
+  const phase = getTenderPhase(tender, store.nowSec);
+  if (phase === "Finalized" || phase === "Cancelled") return false;
+  return PHASE_ORDER[target] > PHASE_ORDER[phase];
+}
+
+/**
+ * Fast-forwards the simulator's shared clock (all tenders) into `target` for one tender.
+ * Throws `ClockOnlyMovesForward` instead of moving time backwards.
+ */
+export function jumpToPhase(store: BidSealStore, tenderId: string, target: PhaseJumpTarget): BidSealStore {
+  if (!canJumpToPhase(store, tenderId, target)) {
+    throw new BidSealProgramError(
+      6102,
+      "ClockOnlyMovesForward",
+      "The simulator clock only moves forward, like Solana's clock: this tender is already in or past that phase. Reset the simulator to start over.",
+    );
+  }
   const next = cloneStore(store);
   const tender = findTender(next, tenderId);
-  if (target === "Commit") next.nowSec = tender.commitDeadline - 600;
-  else if (target === "TechnicalReview") next.nowSec = Math.min(tender.commitDeadline + 60, tender.revealStart - 60);
-  else if (target === "Reveal") next.nowSec = tender.revealStart + 60;
-  else if (target === "Finalizable") next.nowSec = tender.revealDeadline + 60;
+  let targetSec = next.nowSec;
+  if (target === "TechnicalReview") {
+    targetSec = Math.max(tender.commitDeadline, Math.min(tender.commitDeadline + 60, tender.revealStart - 60));
+  } else if (target === "Reveal") {
+    targetSec = Math.min(tender.revealStart + 60, tender.revealDeadline - 1);
+  } else if (target === "Finalizable") {
+    targetSec = tender.revealDeadline + 60;
+  }
+  next.nowSec = Math.max(next.nowSec + 1, targetSec);
   next.slot += 25;
   return next;
 }
+
+/** Where the same refusal is asserted against the compiled program (LiteSVM tests in Rust). */
+export interface ProgramTestRef {
+  file: string;
+  test: string;
+}
+
+const PROGRAM_TESTS = "programs/bidseal/tests/test_bidseal.rs";
+const PROGRAM_ATTACK_TESTS = "programs/bidseal/tests/test_attacks.rs";
 
 export interface CheatScenarioResult {
   id: string;
@@ -1433,10 +1590,17 @@ export interface CheatScenarioResult {
   blocked: boolean;
   errorCode: string;
   errorMessage: string;
+  /** The rule that refuses the attack (what the simulator checks, mirroring the program). */
   whyImpossible: string;
+  /** Rust test that asserts the same error on the compiled program, or null if none does yet. */
+  programTest: ProgramTestRef | null;
 }
 
-/** Runs 10 live adversarial procurement & auction rigging attacks against BidSeal and returns exact Anchor error codes. */
+/**
+ * Runs 12 rigging attempts against the in-browser SIMULATOR (not against Solana) and returns the
+ * error each one gets. `programTest` names the Rust test that checks the same refusal on the
+ * compiled program.
+ */
 export function runAdversarialCheatSuite(): CheatScenarioResult[] {
   const base = createInitialStore();
   const issuer = base.actors.find((a) => a.id === "issuer")!;
@@ -1553,7 +1717,7 @@ export function runAdversarialCheatSuite(): CheatScenarioResult[] {
     claimBondAction(t2Done, { tenderId: "2", bidderPubkey: vg.pubkey });
   });
 
-  // 9. Post-reveal technical score inflation (rigging QCBS score after seeing friend bid cheaper!)
+  // 9. Post-reveal technical score inflation (re-scoring a friend after seeing prices)
   const atk9 = runCapture(() => {
     proposeTechnicalScoreAction(t1Reveal, {
       tenderId: "1",
@@ -1588,138 +1752,159 @@ export function runAdversarialCheatSuite(): CheatScenarioResult[] {
     });
   });
 
-  // 12. Relayer tries to reveal or interfere with a self-custody Phantom bidder's bid
+  // 12. The issuer alone voids the auditor's co-signed score by re-proposing it (review finding S1)
   const atk12 = runCapture(() => {
-    revealBidAction(t1Reveal, {
+    proposeTechnicalScoreAction(base, {
       tenderId: "1",
-      bidderPubkey: va.pubkey,
-      signerPubkey: seededPubkey("relayer_key"),
-      amount: Number(rVa.amount),
-      proposalHash: rVa.proposalHash,
-      salt: rVa.salt,
+      callerPubkey: issuer.pubkey,
+      bidderPubkey: va.pubkey, // Helios: co-signed 88/100 in the seed data
+      score: 40,
+      evidenceText: "Re-score Helios below the floor just before reveal",
     });
   });
+
+  const t = (test: string, file: string = PROGRAM_TESTS): ProgramTestRef => ({ file, test });
 
   return [
     {
       id: "atk-insider",
-      title: "1. Official / Auditor Self-Bidding",
-      attackerStory: "A procurement director tries to submit a sealed bid on their own tender.",
+      title: "1. The issuer bids on its own tender",
+      attackerStory: "The buying official tries to submit a sealed bid with the issuer key.",
       instruction: "commit_bonded_bid",
       blocked: atk1.blocked,
       errorCode: atk1.code,
       errorMessage: atk1.msg,
-      whyImpossible: "Both issuer and independent auditor pubkeys are hard-blocked inside the Anchor program.",
+      whyImpossible:
+        "The issuer and auditor keys cannot bid (InsiderCannotBid). Other keys they control can, so this stops only the obvious case.",
+      programTest: t("adversarial_attacks_are_all_rejected_on_chain"),
     },
     {
       id: "atk-late",
-      title: "2. Late Bid Injected Past Deadline",
-      attackerStory: "A connected supplier tries to slip a sealed bid in after commit_deadline has passed.",
+      title: "2. A late bid after the deadline",
+      attackerStory: "A favoured supplier tries to slip a sealed bid in after the commit deadline.",
       instruction: "commit_bid",
       blocked: atk2.blocked,
       errorCode: atk2.code,
       errorMessage: atk2.msg,
-      whyImpossible: "Program enforces Solana's on-chain Clock sysvar (`now < commit_deadline`) on every commit.",
+      whyImpossible: "Every commit requires now < commit_deadline (the program reads Solana's Clock).",
+      programTest: t("adversarial_attacks_are_all_rejected_on_chain"),
     },
     {
       id: "atk-tamper",
-      title: "3. Shaving $1 Off Bid Price During Reveal",
-      attackerStory: "After seeing a competitor reveal, a vendor tries to reduce their own revealed bid by $1.",
+      title: "3. Changing a price by 1 at reveal",
+      attackerStory: "After seeing a rival's price, a supplier tries to reveal its own bid 1 unit lower.",
       instruction: "reveal_bid",
       blocked: atk3.blocked,
       errorCode: atk3.code,
       errorMessage: atk3.msg,
-      whyImpossible: "150-byte SHA-256 preimage binds exact amount + proposal hash + 256-bit salt; changing 1 bit breaks the seal.",
+      whyImpossible:
+        "The seal is SHA-256 over 150 bytes (tender, bidder, amount, proposal hash, salt); any change gives a different hash.",
+      programTest: t("adversarial_attacks_are_all_rejected_on_chain"),
     },
     {
       id: "atk-copy",
-      title: "4. Front-Running / Copying a Rival's Sealed Hash",
-      attackerStory: "An attacker copies Helios Compute's exact 32-byte on-chain commitment and tries to reveal it as their own.",
+      title: "4. Copying a rival's seal",
+      attackerStory: "An attacker copies Helios Compute's 32-byte commitment and tries to reveal it as its own.",
       instruction: "reveal_bid",
       blocked: atk4.blocked,
       errorCode: atk4.code,
       errorMessage: atk4.msg,
-      whyImpossible: "The preimage domain-binds `bidder_pubkey`, so another wallet can never unseal a copied hash.",
+      whyImpossible: "The bidder's address is inside the sealed bytes, so a copied hash cannot be opened by another key.",
+      programTest: t("adversarial_attacks_are_all_rejected_on_chain"),
     },
     {
       id: "atk-post-dq",
-      title: "5. Post-Reveal Selective Disqualification",
-      attackerStory: "Once Reveal opens and an outsider leads, a corrupt officer tries to disqualify them on a fake pretext.",
+      title: "5. Disqualifying the winner after prices open",
+      attackerStory: "Once prices are revealed and an outsider leads, the official tries to disqualify them.",
       instruction: "propose_disqualification",
       blocked: atk5.blocked,
       errorCode: atk5.code,
       errorMessage: atk5.msg,
-      whyImpossible: "Two-Envelope lock: disqualification freezes permanently on-chain once `now >= reveal_start`.",
+      whyImpossible: "Disqualification is only possible before reveal_start.",
+      programTest: t("two_envelope_disqualification_requires_auditor_and_locks_at_reveal"),
     },
     {
       id: "atk-single-dq",
-      title: "6. Unilateral Disqualification Without Auditor",
-      attackerStory: "A corrupt issuer tries to confirm their own disqualification without the Independent Audit Board.",
+      title: "6. Disqualifying without the auditor",
+      attackerStory: "The issuer tries to confirm its own disqualification proposal.",
       instruction: "confirm_disqualification",
       blocked: atk6.blocked,
       errorCode: atk6.code,
       errorMessage: atk6.msg,
-      whyImpossible: "Requires a separate `auditor` key (`auditor != issuer`) signing the exact same `reason_hash`.",
+      whyImpossible: "Only the auditor key (which must differ from the issuer) can confirm, and only the same reason hash.",
+      programTest: t("two_envelope_disqualification_requires_auditor_and_locks_at_reveal"),
     },
     {
       id: "atk-cancel",
-      title: "7. Cancelling the Tender Because a Preferred Vendor Lost",
-      attackerStory: "An agency tries to cancel an active tender after real vendors have already submitted sealed bids.",
+      title: "7. Cancelling because the favourite will lose",
+      attackerStory: "The agency tries to cancel a tender after sealed bids have arrived.",
       instruction: "cancel_tender",
       blocked: atk7.blocked,
       errorCode: atk7.code,
       errorMessage: atk7.msg,
-      whyImpossible: "`cancel_tender` strictly requires `commit_count == 0`.",
+      whyImpossible: "cancel_tender only works while the tender has zero bids.",
+      programTest: t("adversarial_attacks_are_all_rejected_on_chain"),
     },
     {
       id: "atk-ghost-bond",
-      title: "8. Ghost Bidder Refusing Reveal & Reclaiming Escrow Bond",
-      attackerStory: "A decoy bidder submits a fake seal, refuses to reveal, and tries to withdraw their 500 USDC bond.",
+      title: "8. A bidder who never reveals takes its bond back",
+      attackerStory: "A decoy bidder seals a bid, never reveals it, then tries to reclaim its 500 USDC bond.",
       instruction: "claim_bond",
       blocked: atk8.blocked,
       errorCode: atk8.code,
       errorMessage: atk8.msg,
-      whyImpossible: "Only honest revealers and pre-reveal disqualified bidders can call `claim_bond`; ghost bonds are slashed.",
+      whyImpossible:
+        "Only bidders who revealed (or were disqualified before reveal) can claim. Unrevealed bonds are burned, so nobody (not even the issuer) profits from a bid that never opens.",
+      programTest: t("bonded_escrow_refunds_honest_bidders_and_slashes_ghost_bidder"),
     },
     {
       id: "atk-score-inflate",
-      title: "9. Post-Reveal Technical Score Inflation (QCBS Rigging)",
-      attackerStory: "After prices open, an evaluator sees their friend bid lowest but scored 54/100 (< 75 floor), and tries to bump them to 95/100.",
+      title: "9. Raising a technical score after prices open",
+      attackerStory:
+        "After prices open, an official sees that a friend bid lowest but scored 54/100 (floor 75) and tries to re-score it to 95.",
       instruction: "propose_technical_score",
       blocked: atk9.blocked,
       errorCode: atk9.code,
       errorMessage: atk9.msg,
-      whyImpossible: "Blind Envelope-1 scoring is permanently frozen on-chain at `reveal_start` (`CannotScoreAfterRevealStart`).",
+      whyImpossible: "Technical scores can only be proposed or confirmed before reveal_start (CannotScoreAfterRevealStart).",
+      programTest: t("blind_envelope1_technical_scoring_locks_at_reveal_and_blocks_score_inflation"),
     },
     {
       id: "atk-score-unilateral",
-      title: "10. Unilateral Technical Score Confirmation Without Auditor",
-      attackerStory: "An insider tries to rubber-stamp a 91/100 technical score without independent auditor co-signature.",
+      title: "10. Confirming a score without the auditor",
+      attackerStory: "The issuer tries to confirm a 91/100 technical score on its own.",
       instruction: "confirm_technical_score",
       blocked: atk10.blocked,
       errorCode: atk10.code,
       errorMessage: atk10.msg,
-      whyImpossible: "Independent auditor must co-sign exact `(score, evidence_hash)` before `reveal_start`.",
+      whyImpossible:
+        "Only the auditor key can confirm, and only the exact (score, evidence hash) the issuer proposed (has_one = auditor @ UnauthorizedAuditor).",
+      programTest: t("blind_envelope1_technical_scoring_locks_at_reveal_and_blocks_score_inflation"),
     },
     {
       id: "atk-pollar-unfunded",
-      title: "11. Relayer Sweeping Empty Pollar Deposit Box",
-      attackerStory: "A compromised server tries to credit a 500 USDC bonded Google bid when 0 USDC arrived in the bidder's deposit box.",
+      title: "11. Recording a Google bid with an empty bond box",
+      attackerStory: "The relayer tries to record a 500 USDC bonded Google bid when no USDC reached the bidder's bond box.",
       instruction: "sweep_bonded_bid",
       blocked: atk11.blocked,
       errorCode: atk11.code,
       errorMessage: atk11.msg,
-      whyImpossible: "`sweep_bonded_bid` checks `bond_box_ata.amount >= tender.bond_amount` inside the Anchor program.",
+      whyImpossible:
+        "sweep_bonded_bid checks the bond box balance. In this simulator the box is a flag; the program reads the real token account.",
+      programTest: t("pollar_google_managed_bids_and_per_bidder_bond_box_security"),
     },
     {
-      id: "atk-relayer-phantom",
-      title: "12. Relayer Touching Self-Custody Phantom Bidder",
-      attackerStory: "The server relayer attempts to call `reveal_bid` on a non-custodial Phantom wallet user's bid.",
-      instruction: "reveal_bid",
+      id: "atk-void-cosigned-score",
+      title: "12. Voiding the auditor's co-signed score",
+      attackerStory:
+        "Just before reveal, the issuer re-proposes Helios Compute's co-signed 88/100 as 40/100 to push it below the 75 floor without the auditor.",
+      instruction: "propose_technical_score",
       blocked: atk12.blocked,
       errorCode: atk12.code,
       errorMessage: atk12.msg,
-      whyImpossible: "Self-custody bids set `managed = false`, requiring `signer == bid.bidder` on-chain.",
+      whyImpossible:
+        "A co-signed score is final (TechnicalScoreAlreadyConfirmed). Before the review fix S1, re-proposing silently cancelled the auditor's signature.",
+      programTest: t("s1_single_official_can_no_longer_exclude_a_bidder", PROGRAM_ATTACK_TESTS),
     },
   ];
 }

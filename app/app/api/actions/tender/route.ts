@@ -25,33 +25,52 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: ACTION_HEADERS });
 }
 
+/**
+ * Solana Action (Blink) for the SEEDED simulator tenders #1-#3 only. The server cannot see tenders
+ * created in a visitor's browser, so unknown ids get 404 (no silent fallback to another tender).
+ * The transactions it builds only call the Memo program; they never call the BidSeal program.
+ */
+function findSeededTender(id: string | null) {
+  if (!id) return { error: "Missing tender id.", status: 400 } as const;
+  const tender = createInitialStore().tenders.find((t) => t.id === id);
+  if (!tender) {
+    return {
+      error: `No seeded simulator tender with id ${id}. Only tenders 1-3 have a Solana Action.`,
+      status: 404,
+    } as const;
+  }
+  return { tender } as const;
+}
+
 export async function GET(req: NextRequest) {
-  const id = req.nextUrl.searchParams.get("id") || "2";
-  const store = createInitialStore();
-  const tender = store.tenders.find((t) => t.id === id) ?? store.tenders[1];
+  const found = findSeededTender(req.nextUrl.searchParams.get("id"));
+  if ("error" in found) {
+    return NextResponse.json({ message: found.error }, { status: found.status, headers: ACTION_HEADERS });
+  }
+  const { tender } = found;
   const origin = req.nextUrl.origin;
 
   const bondLine =
     tender.bondAmount > 0
-      ? `Refundable Bond: ${formatMoney(tender.bondAmount, tender.currency)} (Pollar Google or Phantom)`
-      : `Records-Only Mode (${tender.currency} · Zero Crypto Custody)`;
+      ? `Simulated bond: ${formatMoney(tender.bondAmount, tender.currency)}`
+      : `Records only (${tender.currency})`;
 
   const payload = {
     type: "action",
     icon: `${origin}/seal-badge.svg`,
-    title: `BidSeal · ${tender.title}`,
-    description: `${bidModeLabel(tender.mode)}. ${bondLine}. Frozen Spec SHA-256: ${tender.requirementsHash.slice(0, 16)}…`,
-    label: "Attest Spec On-Chain",
+    title: `BidSeal simulator · ${tender.title}`,
+    description: `${bidModeLabel(tender.mode)}. ${bondLine}. Spec SHA-256: ${tender.requirementsHash.slice(0, 16)}…. This tender lives in BidSeal's browser simulator; these actions only write a Solana memo and do not call the BidSeal program.`,
+    label: "Post spec hash as a memo",
     links: {
       actions: [
         {
           type: "transaction",
-          label: "Attest Spec Hash",
+          label: "Memo: spec fingerprint",
           href: `/api/actions/tender?id=${encodeURIComponent(tender.id)}&act=attest`,
         },
         {
           type: "transaction",
-          label: "Seal Custom Bid Hash",
+          label: "Memo: a commitment hash (not a bid)",
           href: `/api/actions/tender?id=${encodeURIComponent(tender.id)}&act=seal&hash={hash}`,
           parameters: [
             {
@@ -70,7 +89,11 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const id = req.nextUrl.searchParams.get("id") || "2";
+    const found = findSeededTender(req.nextUrl.searchParams.get("id"));
+    if ("error" in found) {
+      return NextResponse.json({ message: found.error }, { status: found.status, headers: ACTION_HEADERS });
+    }
+    const { tender } = found;
     const act = req.nextUrl.searchParams.get("act") || "attest";
     const hashParam = req.nextUrl.searchParams.get("hash")?.trim() || "";
     const body = (await req.json().catch(() => ({}))) as { account?: string };
@@ -83,8 +106,6 @@ export async function POST(req: NextRequest) {
     }
 
     const signer = new PublicKey(body.account);
-    const store = createInitialStore();
-    const tender = store.tenders.find((t) => t.id === id) ?? store.tenders[1];
 
     const memoText =
       act === "seal" && /^[0-9a-fA-F]{64}$/.test(hashParam)
@@ -122,8 +143,8 @@ export async function POST(req: NextRequest) {
         transaction: serialized,
         message:
           act === "seal"
-            ? `Prepared BidSeal commitment memo for ${tender.title}.`
-            : `Prepared public specification attestation for ${tender.title}.`,
+            ? `Memo with a commitment hash for simulator tender "${tender.title}" (this is not a BidSeal bid).`
+            : `Memo with the spec fingerprint of simulator tender "${tender.title}".`,
       },
       { headers: ACTION_HEADERS },
     );

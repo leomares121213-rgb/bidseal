@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-export const alt = "BidSeal — Tamper-Proof Sealed Procurement & Vickrey Auctions on Solana";
+export const alt = "BidSeal — sealed-bid tenders on Solana: sealed prices, scores locked before opening";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -41,7 +41,7 @@ export default function OpenGraphImage() {
             <div style={{ display: "flex", flexDirection: "column" }}>
               <span style={{ fontSize: "34px", fontWeight: 800, letterSpacing: "-0.02em" }}>BidSeal</span>
               <span style={{ fontSize: "16px", color: "#6EE7B7", fontWeight: 600 }}>
-                SOLANA ANCHOR · POLLAR SDK 0.12.0
+                SOLANA · ANCHOR PROGRAM · DEVNET
               </span>
             </div>
           </div>
@@ -57,7 +57,7 @@ export default function OpenGraphImage() {
               fontWeight: 600,
             }}
           >
-            $13T Global Procurement · Zero Insider Leaks
+            Sealed prices · co-signed scores
           </div>
         </div>
 
@@ -70,20 +70,19 @@ export default function OpenGraphImage() {
               letterSpacing: "-0.03em",
             }}
           >
-            Sealed-bid procurement & Vickrey auctions where rigging is impossible.
+            Tenders with sealed prices and scores locked before opening.
           </div>
           <div style={{ fontSize: "24px", color: "#CBD5E1", lineHeight: 1.4 }}>
-            Google Sign-In & gasless USDC bonds via Pollar · 150-byte SHA-256 seals · Dual-key blind QCBS scoring ·
-            OECD & OCDS 1.1.5 audit bundles.
+            Prices are sealed in the bidder&apos;s browser (SHA-256 with a secret salt). Issuer and auditor co-sign
+            technical scores, which lock before any price is revealed.
           </div>
         </div>
 
         <div style={{ display: "flex", gap: "20px" }}>
           {[
-            "16 Anchor Instructions",
-            "Vickrey 2nd-Price Clearing",
-            "12 / 12 Attacks Refused",
-            "Google Login · 0 Gas",
+            "16 program instructions",
+            "Lowest, highest or Vickrey",
+            "Live devnet flow + simulator",
           ].map((tag) => (
             <div
               key={tag}

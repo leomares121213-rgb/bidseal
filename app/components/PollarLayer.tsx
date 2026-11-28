@@ -1,13 +1,16 @@
 "use client";
 
 /**
- * Pollar SDK 0.12.0 client layer (`@pollar/react` + `@pollar/core`).
+ * Pollar SDK client layer (`@pollar/react` + `@pollar/core`, 0.12.0 installed). PREVIEW ONLY.
  *
  * Provides:
- * - Google Sign-In (`login({ provider: "google" })`) -> zero-seed-phrase embedded Solana wallet
- * - Gasless SPL USDC transfers (`sendPayment({ chain: "SOLANA", destination, amount, mint })`)
- * - Automatic JWT access-token refresh (`getAuthState()` + `refresh()`) for server verification
- * - Graceful SSR/hydration safety (`PollarClient` is only instantiated in the browser)
+ * - Google sign-in (`login({ provider: "google" })`) when a publishable key is configured
+ * - Access-token refresh (`getAuthState()` + `refresh()`) for server verification
+ * - SSR/hydration safety (`PollarClient` is only instantiated in the browser)
+ *
+ * Bond payments are DISABLED: BidSeal's Google flow is a preview whose tenders live in the
+ * in-browser simulator, so a payment would send real devnet USDC to a bond box that nothing can
+ * sweep or refund (review finding A1). `sendUsdcBond` therefore never calls Pollar's `sendPayment`.
  */
 
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
@@ -15,6 +18,20 @@ import { PollarProvider, usePollar } from "@pollar/react";
 import type { PollarClient, SubmitOutcome } from "@pollar/core";
 import { PublicKey } from "@solana/web3.js";
 import { config, pollarConfigured } from "@/lib/config";
+
+/**
+ * Hard gate for review finding A1: no Pollar `sendPayment` of USDC to bond boxes. There is no code
+ * path that sends a payment; this flag documents the decision for anyone re-enabling it later
+ * (only after the program sweeps and refunds bond boxes on-chain).
+ */
+export const POLLAR_BOND_PAYMENTS_ENABLED = false;
+
+const BOND_PAYMENTS_DISABLED: SubmitOutcome = {
+  status: "error",
+  code: "BOND_PAYMENTS_DISABLED",
+  message:
+    "Bond payments are disabled: Google sign-in is a preview in BidSeal and its tenders run in the simulator, so no USDC is sent.",
+};
 
 export interface PollarBridgeApi {
   configured: boolean;
@@ -25,6 +42,7 @@ export interface PollarBridgeApi {
   loginWithGoogle: () => void;
   logout: () => void;
   getAccessToken: () => Promise<string | null>;
+  /** Always resolves to a `BOND_PAYMENTS_DISABLED` error outcome (see POLLAR_BOND_PAYMENTS_ENABLED). */
   sendUsdcBond: (destination: string, amountBaseUnits: bigint, mint?: string) => Promise<SubmitOutcome>;
 }
 
@@ -37,11 +55,7 @@ const DISABLED_API: PollarBridgeApi = {
   loginWithGoogle: () => {},
   logout: () => {},
   getAccessToken: async () => null,
-  sendUsdcBond: async () => ({
-    status: "error",
-    code: "POLLAR_NOT_CONFIGURED",
-    message: "Pollar publishable key is not configured.",
-  }),
+  sendUsdcBond: async () => BOND_PAYMENTS_DISABLED,
 };
 
 const PollarBridgeContext = createContext<PollarBridgeApi>(DISABLED_API);
@@ -78,7 +92,7 @@ async function readFreshAccessToken(client: PollarClient): Promise<string | null
 }
 
 function ActivePollarBridge({ children }: { children: ReactNode }) {
-  const { isAuthenticated, verified, wallets, login, logout, sendPayment, getClient } = usePollar();
+  const { isAuthenticated, verified, wallets, login, logout, getClient } = usePollar();
 
   const solanaAddress =
     wallets.find((w) => w.chain === "SOLANA")?.address ??
@@ -102,15 +116,10 @@ function ActivePollarBridge({ children }: { children: ReactNode }) {
         void logout();
       },
       getAccessToken: () => readFreshAccessToken(getClient()),
-      sendUsdcBond: (destination, amountBaseUnits, mint = config.usdcMint) =>
-        sendPayment({
-          chain: "SOLANA",
-          destination,
-          amount: amountBaseUnits.toString(),
-          mint,
-        }),
+      // Never calls Pollar's sendPayment while POLLAR_BOND_PAYMENTS_ENABLED is false (see header).
+      sendUsdcBond: async () => BOND_PAYMENTS_DISABLED,
     }),
-    [isAuthenticated, verified, solanaAddress, email, login, logout, sendPayment, getClient],
+    [isAuthenticated, verified, solanaAddress, email, login, logout, getClient],
   );
 
   return <PollarBridgeContext.Provider value={api}>{children}</PollarBridgeContext.Provider>;

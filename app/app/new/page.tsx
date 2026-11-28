@@ -1,26 +1,28 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Award, FileText, Lock, ShieldCheck, Upload } from "lucide-react";
+import { AlertTriangle, Award, FileText, ShieldCheck, Upload } from "lucide-react";
+import { SimulatorBadge } from "@/components/SimulatorNotice";
 import { hashFileBytes, sha256Hex, type BidMode } from "@/lib/crypto";
-import { BidSealProgramError, createTenderAction } from "@/lib/engine";
+import { createTenderAction, type EngineFailure } from "@/lib/engine";
 import { useBidSeal } from "@/lib/store-context";
 
 export default function NewTenderPage() {
   const router = useRouter();
-  const { store, updateStore } = useBidSeal();
+  const { store, runAction } = useBidSeal();
   const issuerActors = store.actors.filter((a) => a.role === "issuer" || a.role === "vendor");
   const auditorActors = store.actors.filter((a) => a.role === "auditor" || a.role === "observer" || a.role === "issuer");
 
-  const defaultIssuer = store.actors.find((a) => a.id === "issuer")!.pubkey;
-  const defaultAuditor = store.actors.find((a) => a.id === "auditor")!.pubkey;
+  const defaultIssuer = store.actors.find((a) => a.id === "issuer")?.pubkey ?? issuerActors[0]?.pubkey ?? "";
+  const defaultAuditor = store.actors.find((a) => a.id === "auditor")?.pubkey ?? auditorActors[0]?.pubkey ?? "";
 
   const [issuerPubkey, setIssuerPubkey] = useState(defaultIssuer);
   const [auditorPubkey, setAuditorPubkey] = useState(defaultAuditor);
   const [title, setTitle] = useState("Offshore Wind Substation — Phase II EPC");
   const [description, setDescription] = useState(
-    "Global two-envelope sealed tender with blind technical scoring floor and verifiable on-chain award.",
+    "Sealed-bid tender with a minimum technical score, then lowest price.",
   );
   const [requirementsText, setRequirementsText] = useState(
     "SCOPE: Design, fabricate, and commission a 400 MW HVDC offshore substation.\nMANDATORY ENVELOPE 1: ISO-9001 & IEC-61850 certification, 3+ offshore HVDC references, minimum blind quality score 75/100.\nEVALUATION: Lowest compliant bid wins.",
@@ -34,7 +36,7 @@ export default function NewTenderPage() {
   const [maxAmount, setMaxAmount] = useState("45000000");
   const [minTechnicalScore, setMinTechnicalScore] = useState("75");
   const [bondAmount, setBondAmount] = useState("0");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<EngineFailure | null>(null);
 
   const liveRequirementsHash =
     uploadedFileMeta?.hashHex ?? (requirementsText.trim() ? sha256Hex(requirementsText.trim()) : "");
@@ -51,49 +53,47 @@ export default function NewTenderPage() {
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    try {
-      let createdId = "";
-      updateStore((prev) => {
-        const res = createTenderAction(prev, {
-          issuerPubkey,
-          auditorPubkey,
-          title,
-          description,
-          requirementsText,
-          requirementsHashOverride: uploadedFileMeta?.hashHex,
-          currency,
-          mode,
-          minAmount: Number(minAmount || 0),
-          maxAmount: Number(maxAmount || 0),
-          minTechnicalScore: Number(minTechnicalScore || 0),
-          bondAmount: Number(bondAmount || 0),
-          commitDurationSec: 3600,
-          techReviewDurationSec: 1800,
-          revealDurationSec: 3600,
-        });
-        createdId = res.tender.id;
-        return res.store;
+    // Run the engine OUTSIDE any React state updater; navigate only after a successful create.
+    const outcome = runAction<string>((prev) => {
+      const res = createTenderAction(prev, {
+        issuerPubkey,
+        auditorPubkey,
+        title,
+        description,
+        requirementsText,
+        requirementsHashOverride: uploadedFileMeta?.hashHex,
+        currency,
+        mode,
+        minAmount: Number(minAmount || 0),
+        maxAmount: Number(maxAmount || 0),
+        minTechnicalScore: Number(minTechnicalScore || 0),
+        bondAmount: Number(bondAmount || 0),
+        commitDurationSec: 3600,
+        techReviewDurationSec: 1800,
+        revealDurationSec: 3600,
       });
-      router.push(`/tender/${createdId}`);
-    } catch (err) {
-      if (err instanceof BidSealProgramError) {
-        setError(`Error ${err.code} (${err.nameCode}): ${err.message}`);
-      } else {
-        setError(String(err));
-      }
+      return { store: res.store, value: res.tender.id };
+    });
+    if (!outcome.ok) {
+      setError(outcome.error);
+      return;
     }
+    router.push(`/tender/${outcome.value}`);
   }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div>
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand-deep">
-          <Lock className="size-3.5" /> Immutable On-Chain Tender Publication
-        </span>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Publish a Sealed Tender or Vickrey Auction</h1>
+        <SimulatorBadge />
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight">Create a sealed tender or Vickrey auction</h1>
         <p className="mt-1.5 text-sm text-muted">
-          Once published, the specification SHA-256 fingerprint, auction mechanism, technical score floor, and phase
-          deadlines are permanently frozen on Solana.
+          This form creates a tender in your browser&apos;s simulator. The rules match the BidSeal program: once a
+          tender exists, its specification fingerprint, bidding mode, minimum technical score and deadlines cannot
+          change. To create a real tender on Solana devnet with Phantom, use the{" "}
+          <Link href="/devnet" className="font-semibold text-brand hover:underline">
+            live devnet flow
+          </Link>
+          .
         </p>
       </div>
 
@@ -136,10 +136,10 @@ export default function NewTenderPage() {
         <div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-              <FileText className="size-3.5" /> Public Requirements &amp; Technical Criteria (Frozen by SHA-256)
+              <FileText className="size-3.5" /> Public requirements &amp; technical criteria (fingerprinted with SHA-256)
             </label>
             <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-brand/30 bg-brand-soft px-2.5 py-1 text-[11px] font-semibold text-brand-deep hover:bg-emerald-100">
-              <Upload className="size-3" /> Hash Local PDF / Spec File
+              <Upload className="size-3" /> Hash a local file
               <input
                 type="file"
                 className="hidden"
@@ -162,7 +162,7 @@ export default function NewTenderPage() {
               <span className="font-sans font-semibold text-ink">
                 {uploadedFileMeta
                   ? `Local file "${uploadedFileMeta.name}" (${uploadedFileMeta.sizeBytes.toLocaleString("en-US")} B) raw SHA-256:`
-                  : "Frozen SHA-256 fingerprint:"}
+                  : "SHA-256 fingerprint:"}
               </span>{" "}
               <span className="break-all text-brand-deep">{liveRequirementsHash}</span>
             </div>
@@ -187,7 +187,7 @@ export default function NewTenderPage() {
 
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wide text-muted">
-              Independent Auditor (Co-Signs Blind Scores &amp; Disqualifications)
+              Auditor (co-signs technical scores &amp; disqualifications)
             </label>
             <select
               value={auditorPubkey}
@@ -201,7 +201,8 @@ export default function NewTenderPage() {
               ))}
             </select>
             <p className="mt-1 text-[11px] text-muted">
-              Try setting Auditor = Issuer to watch Anchor reject it with <code>AuditorCannotBeIssuer</code>.
+              Try Auditor = Issuer: the simulator refuses it with <code>AuditorCannotBeIssuer</code>, the same error the
+              program returns.
             </p>
           </div>
         </div>
@@ -238,7 +239,7 @@ export default function NewTenderPage() {
           </div>
           <div>
             <label className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted">
-              <Award className="size-3" /> Tech Floor
+              <Award className="size-3" /> Min. tech score
             </label>
             <input
               type="number"
@@ -250,7 +251,7 @@ export default function NewTenderPage() {
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-muted">Bid Bond</label>
+            <label className="block text-xs font-semibold uppercase tracking-wide text-muted">Bid bond (simulated)</label>
             <input
               type="number"
               min="0"
@@ -262,15 +263,26 @@ export default function NewTenderPage() {
         </div>
 
         <p className="rounded-xl bg-paper px-3.5 py-2.5 text-xs text-muted">
-          <strong className="text-ink">Blind Tech Floor ({minTechnicalScore}/100):</strong>{" "}
+          <strong className="text-ink">Minimum technical score ({minTechnicalScore}/100):</strong>{" "}
           {Number(minTechnicalScore) > 0
-            ? `Every vendor must receive a dual-signed blind score >= ${minTechnicalScore}/100 BEFORE Reveal opens in order to qualify to win.`
-            : "Disabled (0) — price-only sealed auction/procurement without numeric technical floor."}
+            ? `A technical score that the issuer and auditor both sign below ${minTechnicalScore}/100 (before reveal starts) excludes the bid. A co-signed score is final, and an unscored bid stays eligible, so neither official can exclude a bidder alone.`
+            : "Off (0): price-only sealed tender or auction."}
         </p>
 
         {error && (
-          <div className="rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm font-medium text-danger">
-            {error}
+          <div
+            role="alert"
+            className="flex items-start gap-3 rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger"
+          >
+            <AlertTriangle className="mt-0.5 size-5 shrink-0" />
+            <div>
+              <p className="font-semibold">{error.title}</p>
+              <p className="mt-0.5 text-xs opacity-90">
+                {error.message}
+                {error.matchesProgramError ? " The BidSeal program has the same rule and error code." : ""} Nothing was
+                created.
+              </p>
+            </div>
           </div>
         )}
 
@@ -278,14 +290,14 @@ export default function NewTenderPage() {
           <span className="inline-flex items-center gap-1.5 text-xs text-muted">
             <ShieldCheck className="size-4 text-brand" />
             {Number(bondAmount) > 0
-              ? `Bonded Mode: ${bondAmount} ${currency} refundable bond locked per bidder`
-              : `Records-Only Mode: zero crypto custody, ideal for fiat USD/EUR/GBP tenders`}
+              ? `Bonded: each bidder locks a ${bondAmount} ${currency} simulated bond`
+              : `Records only: no tokens are held (prices can be in any currency, e.g. USD or EUR)`}
           </span>
           <button
             type="submit"
             className="rounded-2xl bg-brand px-6 py-3 text-sm font-semibold text-white hover:bg-brand-deep"
           >
-            Freeze Requirements &amp; Open Tender
+            Create tender in the simulator
           </button>
         </div>
       </form>

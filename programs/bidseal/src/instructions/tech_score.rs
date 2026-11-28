@@ -1,8 +1,12 @@
-//! Two-Envelope blind technical scoring (0..=100, World Bank / Bonfire QCBS standard):
-//! - Strictly allowed ONLY BEFORE `reveal_start` (while every financial bid is still sealed!).
-//! - Requires BOTH the issuer (`propose_technical_score`) AND the independent auditor
-//!   (`confirm_technical_score`) agreeing on the exact `(score, evidence_hash)` tuple.
-//! - Permanently locked once `now >= reveal_start`, eliminating post-reveal score manipulation.
+//! Two-envelope blind technical scoring (0..=100):
+//! - Allowed only BEFORE `reveal_start`, while every price is still sealed.
+//! - A score counts only when BOTH the issuer (`propose_technical_score`) and the auditor
+//!   (`confirm_technical_score`) sign the exact same `(score, evidence_hash)`.
+//! - A co-signed score is final: the issuer cannot re-propose it, so neither official can
+//!   cancel the other's signature (fix S1). Before confirmation the issuer may revise freely.
+//! - With a minimum score, only a co-signed score below the floor excludes a bid; an unscored
+//!   or one-signature bid stays eligible (enforced in `reveal_bid`).
+//! - Permanently locked once `now >= reveal_start`.
 
 use anchor_lang::prelude::*;
 
@@ -65,14 +69,15 @@ pub fn handle_propose_technical_score(
     require!(tender.status == TenderStatus::Active, BidSealError::TenderNotActive);
     require!(now < tender.reveal_start, BidSealError::CannotScoreAfterRevealStart);
     require!(bid.status == BidStatus::Committed, BidSealError::BidNotCommitted);
+    // S1: once the auditor has co-signed, the score is final. Re-proposing used to reset
+    // `tech_scored`, letting the issuer alone void the auditor's confirmation.
+    require!(!bid.tech_scored, BidSealError::TechnicalScoreAlreadyConfirmed);
     require!(score <= MAX_TECHNICAL_SCORE, BidSealError::InvalidTechnicalScore);
     require!(evidence_hash != [0u8; 32], BidSealError::EmptyEvidenceHash);
 
     bid.proposed_tech_score = score;
     bid.tech_score_proposed = true;
     bid.tech_score_evidence_hash = evidence_hash;
-    // Any revised proposal requires fresh auditor co-signature before reveal_start.
-    bid.tech_scored = false;
 
     emit!(TechnicalScoreProposed {
         tender: tender.key(),
