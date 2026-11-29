@@ -30,6 +30,7 @@ export function DevnetWalletBar() {
     connected,
     connecting,
     walletName,
+    walletsReady,
     detectedWallets,
     phantomInstalled,
     connectWallet,
@@ -56,7 +57,7 @@ export function DevnetWalletBar() {
             </p>
             <p className="max-w-xl text-xs leading-relaxed text-slate-300">
               These pages send real transactions to the BidSeal program on devnet, a public test network. Devnet SOL is
-              free and has no value. Tenders here are records-only: no tokens or deposits move.
+              free and has no value. Tenders created and bid on here are records-only: no tokens or deposits move.
             </p>
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-300">
               <li className="inline-flex items-center gap-1.5">
@@ -115,11 +116,12 @@ export function DevnetWalletBar() {
                 <button
                   type="button"
                   onClick={() => connectWallet("Phantom")}
-                  disabled={connecting}
+                  disabled={connecting || !walletsReady}
                   className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-phantom px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-violet-700 disabled:opacity-60"
                 >
                   {connecting ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Wallet className="size-4" aria-hidden />}
-                  {phantomInstalled ? (connecting ? "Connecting…" : "Connect Phantom") : "Install Phantom"}
+                  {/* Same text on the server and in the hydration render; wallets are known only after it. */}
+                  {!walletsReady || phantomInstalled ? (connecting ? "Connecting…" : "Connect Phantom") : "Install Phantom"}
                 </button>
                 {otherWallets.map((w) => (
                   <button
@@ -133,8 +135,9 @@ export function DevnetWalletBar() {
                 ))}
               </div>
             )}
-            <p className="text-[11px] text-slate-400">
-              In Phantom: Settings → Developer Settings → turn on Testnet Mode → Solana Devnet.
+            <p className="max-w-xs text-[11px] text-slate-300 sm:text-right">
+              <span className="font-semibold text-white">Switch Phantom to devnet</span> so its preview matches: Settings
+              → Developer Settings → Testnet Mode on → Solana Devnet. BidSeal sends every transaction to devnet only.
             </p>
             {walletError && (
               <p className="text-[11px] font-medium text-red-300" role="alert">
@@ -201,7 +204,7 @@ export function DevnetWalletBar() {
             </Link>
           );
         })}
-        <Link href="/" className={`${secondaryButtonClass} ml-auto`}>
+        <Link href="/simulator" className={`${secondaryButtonClass} ml-auto`}>
           Simulator (runs in your browser, nothing on-chain)
         </Link>
         {address && (

@@ -3,7 +3,7 @@ import {
   createAssociatedTokenAccountIdempotentInstruction,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
-import { Connection, Keypair, PublicKey, sendAndConfirmTransaction, Transaction } from "@solana/web3.js";
+import { Connection, PublicKey, sendAndConfirmTransaction, Transaction } from "@solana/web3.js";
 import { config } from "@/lib/config";
 import { PollarAuthError, verifyPollarAccessToken } from "@/lib/server/pollar";
 import {
@@ -14,15 +14,7 @@ import {
   DEFAULT_USDC_MINT,
   findBondBoxPda,
 } from "@/lib/solana-program";
-
-function loadRelayerKeypair(): Keypair {
-  const raw = process.env.RELAYER_SECRET_KEY?.trim();
-  if (!raw) {
-    throw new Error("RELAYER_SECRET_KEY is not configured on this server.");
-  }
-  const bytes = Uint8Array.from(JSON.parse(raw) as number[]);
-  return Keypair.fromSecretKey(bytes);
-}
+import { loadRelayerKeypair } from "./relayer-key";
 
 /**
  * Relayer API for Google (Pollar) bidders (`POST /api/pollar/relay`). DISABLED BY DEFAULT.

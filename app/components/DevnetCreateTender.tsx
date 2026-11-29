@@ -4,14 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ArrowRight, Send } from "lucide-react";
+import { Keypair } from "@solana/web3.js";
 import { useChainNow, useDevnet } from "./DevnetProvider";
-import { DevnetCard, Field, TimeStamp, inputClass, primaryButtonClass } from "./DevnetUi";
+import { DevnetCard, Field, TimeStamp, inputClass, primaryButtonClass, secondaryButtonClass } from "./DevnetUi";
 import type { BidMode } from "@/lib/crypto";
 import { APPROX_TENDER_COST_SOL } from "@/lib/devnet/config";
 import {
   CREATE_TENDER_DEFAULTS,
   MAX_CURRENCY_BYTES,
   MAX_TITLE_BYTES,
+  WINDOW_LIMITS,
   utf8Length,
   validateCreateTenderForm,
   type CreateTenderForm,
@@ -30,6 +32,7 @@ export function DevnetCreateTender() {
   const [errors, setErrors] = useState<Partial<Record<keyof CreateTenderForm, string>>>({});
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
+  const [placeholderAuditor, setPlaceholderAuditor] = useState(false);
 
   const set = (key: keyof CreateTenderForm) => (value: string) => setForm((prev) => ({ ...prev, [key]: value }));
 
@@ -178,23 +181,44 @@ export function DevnetCreateTender() {
                 label="Auditor wallet (required)"
                 htmlFor="t-aud"
                 error={errors.auditor}
-                hint="Must differ from your wallet. The auditor co-signs every technical score; neither of you can bid."
+                hint="Must differ from your wallet. The auditor co-signs every technical score. Your wallet and the auditor's cannot bid; other wallets you control can."
               >
                 <input
                   id="t-aud"
                   className={`${inputClass} font-mono text-xs`}
                   value={form.auditor}
-                  onChange={(e) => set("auditor")(e.target.value)}
+                  onChange={(e) => {
+                    set("auditor")(e.target.value);
+                    setPlaceholderAuditor(false);
+                  }}
                   placeholder="Solana address of a second wallet"
                   autoComplete="off"
                   spellCheck={false}
                 />
               </Field>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  className={secondaryButtonClass}
+                  onClick={() => {
+                    set("auditor")(Keypair.generate().publicKey.toBase58());
+                    setPlaceholderAuditor(true);
+                  }}
+                >
+                  No second wallet? Use a random auditor address
+                </button>
+                {placeholderAuditor && (
+                  <p className="text-[11px] text-gold">
+                    Nobody holds this address&apos;s key, so no technical score can ever be co-signed on this tender.
+                    Bidding, revealing and finalizing work normally. To try scoring, paste a second wallet you control.
+                  </p>
+                )}
+              </div>
               <Field
                 label="Minimum technical score (0–100)"
                 htmlFor="t-score"
                 error={errors.minTechnicalScore}
-                hint="0 = scores are optional. Above 0, a bid needs a score co-signed by you and the auditor to win."
+                hint="0 = scores are recorded but never exclude a bid. Above 0, a bid is excluded only if you and the auditor both sign a lower score; unscored bids stay eligible."
               >
                 <input
                   id="t-score"
@@ -209,7 +233,12 @@ export function DevnetCreateTender() {
 
           <DevnetCard title="Schedule" subtitle="Counted from now on the Solana cluster clock.">
             <div className="grid grid-cols-3 gap-3">
-              <Field label="Bidding (min)" htmlFor="t-commit" error={errors.commitMinutes}>
+              <Field
+                label="Bidding (min)"
+                htmlFor="t-commit"
+                error={errors.commitMinutes}
+                hint={`At least ${WINDOW_LIMITS.commitMinutes.min}.`}
+              >
                 <input
                   id="t-commit"
                   inputMode="numeric"
@@ -218,7 +247,12 @@ export function DevnetCreateTender() {
                   onChange={(e) => set("commitMinutes")(e.target.value)}
                 />
               </Field>
-              <Field label="Scoring gap (min)" htmlFor="t-review" error={errors.reviewMinutes}>
+              <Field
+                label="Scoring gap (min)"
+                htmlFor="t-review"
+                error={errors.reviewMinutes}
+                hint={`At least ${WINDOW_LIMITS.reviewMinutes.min}.`}
+              >
                 <input
                   id="t-review"
                   inputMode="numeric"
@@ -227,7 +261,12 @@ export function DevnetCreateTender() {
                   onChange={(e) => set("reviewMinutes")(e.target.value)}
                 />
               </Field>
-              <Field label="Reveal (min)" htmlFor="t-reveal" error={errors.revealMinutes}>
+              <Field
+                label="Reveal (min)"
+                htmlFor="t-reveal"
+                error={errors.revealMinutes}
+                hint={`At least ${WINDOW_LIMITS.revealMinutes.min}.`}
+              >
                 <input
                   id="t-reveal"
                   inputMode="numeric"

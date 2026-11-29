@@ -51,6 +51,11 @@ export interface SendOptions {
   onStage?: (stage: TxStage, detail?: { signature?: string }) => void;
   /** Total time to wait for confirmation. */
   timeoutMs?: number;
+  /**
+   * Send without the simulation pre-check, so a transaction the program refuses still lands
+   * (failed, fee paid) and the refusal is recorded on devnet. Used only to demonstrate a rule.
+   */
+  skipSimulation?: boolean;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -126,14 +131,16 @@ export async function sendDevnetTransaction(options: SendOptions): Promise<{ sig
   try {
     onStage?.("simulating");
     const latest = await connection.getLatestBlockhash("confirmed");
-    const simulation = await simulateInstructions(connection, signer.publicKey, instructions, latest.blockhash);
-    if (simulation.err) {
-      const info = decodeDevnetError(new Error("Simulation failed"), {
-        transactionError: simulation.err,
-        logs: simulation.logs,
-        instruction: instructionName,
-      });
-      throw new DevnetTxError(info, "simulating", undefined, simulation.logs ?? undefined);
+    if (!options.skipSimulation) {
+      const simulation = await simulateInstructions(connection, signer.publicKey, instructions, latest.blockhash);
+      if (simulation.err) {
+        const info = decodeDevnetError(new Error("Simulation failed"), {
+          transactionError: simulation.err,
+          logs: simulation.logs,
+          instruction: instructionName,
+        });
+        throw new DevnetTxError(info, "simulating", undefined, simulation.logs ?? undefined);
+      }
     }
 
     const tx = new Transaction({

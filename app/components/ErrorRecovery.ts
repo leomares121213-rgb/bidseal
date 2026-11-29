@@ -14,5 +14,7 @@ export function clearBidSealBrowserState() {
   } catch {
     // Storage blocked: nothing to clear.
   }
+  // A full page load, not a client-side navigation: it drops the crashed in-memory state.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   window.location.assign("/");
 }

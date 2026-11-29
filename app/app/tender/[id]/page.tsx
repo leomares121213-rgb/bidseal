@@ -142,8 +142,8 @@ export default function TenderRoomPage() {
             Simulator tenders live in this browser only. A tender created in another browser is not here.
           </p>
         )}
-        <Link href="/" className="mt-4 inline-block text-sm font-semibold text-brand hover:underline">
-          ← Back to all tenders
+        <Link href="/simulator" className="mt-4 inline-block text-sm font-semibold text-brand hover:underline">
+          ← Back to simulator tenders
         </Link>
       </div>
     );
@@ -317,8 +317,8 @@ export default function TenderRoomPage() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline">
-          <ArrowLeft className="size-4" /> All tenders
+        <Link href="/simulator" className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline">
+          <ArrowLeft className="size-4" /> All simulator tenders
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">

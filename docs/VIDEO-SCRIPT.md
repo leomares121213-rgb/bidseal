@@ -1,46 +1,69 @@
-# BidSeal — 1:50 Demo Video Script
+# BidSeal: demo video script (about 2:30)
 
-> **Timing Target:** **1 minute 50 seconds** (`1:50`) — strictly within **Pollar's 2:00 maximum** and **Dev3pack's 3:00 maximum**.
-> **Setup Before Recording:** Run `cd app && npm run dev`, open `http://localhost:3005` in a clean browser window (`1440×900`, 110% zoom), click **Reset Demo State** once if needed so all tenders start fresh.
+Dev3pack's limit is **under 3 minutes, strictly**. This script runs about 2:30. To get under 2:00, cut scene 5 (attack tests). Every label below is copied from the app as of 29 Nov 2026; check them once before recording.
 
----
+## Rules for the recording
 
-## [0:00 – 0:20] The \$2 Trillion Hook & Dual Onboarding (`http://localhost:3005`)
+- Show the **live devnet flow** first. Everything in scenes 2 and 3 is a real devnet transaction that opens on Solana Explorer.
+- When the simulator is on screen, keep its yellow banner visible and say "simulator" out loud.
+- Say no statistics. If you need one: "governments spend roughly 9.5 to 13 trillion dollars a year on public contracts" (sources in `docs/STORY.md`).
+- Do not say: "Nobel-winning", "mathematically impossible", "trustless", "on-chain" about anything in the simulator, or any savings figure.
 
-- **On Screen:** BidSeal landing page showing live ticking countdowns, `$9.5T–$13T` procurement banner, and active tenders. Click **Sign In** in the top-right navbar.
-- **Voiceover:**
-  > *"Governments and enterprises spend 13 trillion dollars a year on procurement, and up to 2 trillion is lost when insiders leak competitor bids or rig technical scores after opening prices. Web2 portals trust database admins; Web3 tools failed because real suppliers won't use seed phrases or buy SOL for gas. Meet BidSeal on Solana."*
+## Setup (before you press record)
 
----
+1. Phantom: Settings → Developer Settings → turn on Testnet Mode and choose **Solana Devnet**. Use a wallet that is not one of the demo keys in `docs/PROOF.md`, and give it a little devnet SOL (https://faucet.solana.com, or **Try a 0.5 SOL airdrop** on `/devnet`).
+2. Open the app ({{LIVE_URL}}, or `http://localhost:3005` after `cd app && npm run dev`) in a clean window at 1440×900.
+3. Open `/simulator` and click the reset icon in the navbar (**Reset the simulator**; it appears only on simulator pages). The simulator clock only moves forward, so reset before every take.
+4. In a second tab, open the finished devnet tender: `/devnet/6LCZ7dvVZ9jWBgwD3YxhpixzFZb8BZYGjKs9ZZ8z3pS5`.
 
-## [0:20 – 0:55] Google Sign-In via Pollar `0.12.0` + Gasless Sealed Bid (`/workspace` → `/tender/2`)
+## Scene 1 · 0:00–0:15 · The problem (home page)
 
-- **On Screen:**
-  1. In the Sign-In modal, click **Continue with Google** (powered by **Pollar SDK `0.12.0`**).
-  2. Land on `/workspace`: click **Claim +1,500 Test USDC** (instant balance update, `0 SOL` gas needed).
-  3. Open **Tender #2 — Private 5G Industrial Spectrum Lease (Vickrey 2nd-Price Auction)**.
-  4. Enter bid **`268000`**, attach a proposal note, and click **Seal & Pay 1,000 USDC Bond via Pollar**.
-  5. Point briefly to the downloaded JSON Seal Receipt (`BIDSEAL_BID_V1` 150-byte SHA-256 hash + 256-bit salt).
-- **Voiceover:**
-  > *"With Pollar 0.12, any vendor signs in with Google — zero browser extension, zero seed phrase, zero SOL. In my workspace I claim test USDC and open our 5G Spectrum Vickrey Auction. When I bid 268,000 dollars, my browser hashes the price locally with a 256-bit salt. Pollar sponsors a gasless 1,000 USDC transfer into my personal per-bidder `bond_box` PDA on Solana — neither Pollar, our relayer, nor the procurement officer ever sees my bid amount."*
+- **On screen:** the hero, "Tenders with sealed prices and scores locked before opening."
+- **Voiceover:** "In a tender, two classic ways to steer a contract are leaking rivals' prices before the deadline, and changing technical scores once prices are known. BidSeal is a Solana program that blocks both."
 
----
+## Scene 2 · 0:15–0:55 · A real sealed bid with Phantom (`/devnet`)
 
-## [0:55 – 1:25] Blind Two-Envelope Lock, Vickrey Clearing & PDF Certificate (`/tender/2` → `/awards/3`)
+- **On screen:**
+  1. Click **Live on devnet (Phantom)**. Point at "RPC is devnet (genesis hash checked)".
+  2. Open **Open for judges: website redesign (lowest price wins)** and click **Connect Phantom**.
+  3. Under **Place a sealed bid**, type a price (for example `42000`), a line under **Your offer (sealed with the price)** and one under **Technical proposal summary (fingerprint published now)**.
+  4. Click **Seal and commit with Phantom** and approve in Phantom. The status moves from "Waiting for your approval in Phantom…" to "Sending to devnet…" to confirmed.
+  5. Save the receipt ("Committed. Now save your receipt."), then click the transaction link to open it on Solana Explorer.
+- **Voiceover:** "This is the live flow on Solana devnet. My browser seals the price with a random 256-bit salt, and only a 32-byte fingerprint is sent. Phantom signs a real transaction to the BidSeal program, and here it is on Explorer. The receipt on my laptop is the only way to open my price later."
 
-- **On Screen:**
-  1. Click **Jump to Reveal Window** on `/tender/2`, then click **One-Click Auto-Reveal**.
-  2. Click **Finalize Tender** — highlight the winner banner: **Bid \$268,000 → Pays \$255,000 (#2 Runner-Up Price)** + **OECD Collusion Red-Flag Panel** + **Export OCDS 1.1.5 JSON**.
-  3. Navigate to **Awards (`/awards`)** → click **Official PDF Certificate** (`/awards/3`) showing the printable cryptographic audit record & QR verification code.
-- **Voiceover:**
-  > *"Before reveal, both the Issuer and an Independent Auditor co-sign blind technical scores that lock permanently on-chain once reveal starts. Now we jump to Reveal, verify the 150-byte preimage, and finalize: I bid 268k, beat 255k, and automatically pay the 255k second-price clearing rate — proving Nobel laureate William Vickrey's truthful bidding theorem on-chain, complete with OECD collusion screening, OCDS 1.1.5 export, Solana Blinks, and a printable PDF audit certificate."*
+## Scene 3 · 0:55–1:35 · Scores locked before prices opened (finished devnet tender)
 
----
+- **On screen:** the second tab (`/devnet/6LCZ7dvV…`).
+  1. The three bids: scores 82, 74 and 55 (co-signed) against a minimum of 60.
+  2. The 45,900 bid shows "Not eligible: co-signed technical score below the minimum".
+  3. **Result (final, recorded on devnet):** winning bid 48,500, runner-up 51,200.
+  4. Scroll to **On-chain activity for this tender** and open a "Confirm technical score" row (the auditor's co-signature) on Explorer.
+- **Voiceover:** "This tender ran end to end on devnet, driven by our scripted demo keys. While every price was still sealed, the issuer proposed technical scores and a separate auditor co-signed them. The cheapest bid scored 55 against a minimum of 60, and that was signed before anyone could see a price. When bids opened, the program checked every seal against its fingerprint and recorded the winner at 48,500."
 
-## [1:25 – 1:50] 12-Attack Security Proof Arena & Wrap (`/cheat`)
+## Scene 4 · 1:35–2:00 · Trying to change a score after prices open
 
-- **On Screen:**
-  1. Click **12-Attack Proof (`/cheat`)**.
-  2. Click **Execute All 12 Attacks** — all 12 rows flash **BLOCKED ON-CHAIN (`12 / 12 Refused`)** with exact Anchor error codes (`6009 PreimageMismatch`, `6029 CannotScoreAfterRevealStart`, `6039 UnauthorizedRevealSigner`, `6036 BondBoxInsufficient`) and 8-byte IDL discriminators.
-- **Voiceover:**
-  > *"Don't trust our UI — try to cheat it. In our Security Proof Arena, we fire 12 real-world attacks — post-reveal score rigging, commitment tampering, underfunded Pollar bond boxes, and relayer hijacking of Phantom bids. Every single one is deterministically rejected by our 16-instruction Anchor program, backed by 31 automated Rust LiteSVM and TypeScript parity tests. BidSeal: institutional procurement where rigging isn't against the rules — it's mathematically impossible."*
+**Option A (devnet, preferred):** open `/devnet/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN` (from the home page: "Office laptops: the score-lock moment"). Scroll to **On-chain activity for this tender** and point at the **Propose technical score** row marked "Failed (rejected, nothing changed)" with "Technical scores are locked: the reveal phase has started. (CannotScoreAfterRevealStart)", then open it on Explorer. Voiceover: "This tender was run through the app's own pages by our scripted test wallet. After prices opened, the issuer tried to raise a score. The program rejected it, and the failed attempt stays on devnet for anyone to see."
+
+**Option B (simulator):**
+
+- **On screen:** `/tender/1` with the yellow "Simulator: runs in your browser, nothing is sent to Solana" banner.
+  1. Click **Act as issuer**.
+  2. In **Simulator clock, fast-forward to:**, click **Reveal**.
+  3. On any sealed bid, click **Try to re-score after prices open**.
+  4. The inline message: **Refused: CannotScoreAfterRevealStart (error 6016)** with "The BidSeal program has the same rule and error code."
+- **Voiceover:** "Now the move BidSeal exists to stop. This is the simulator, in the browser, with the program's rules. Prices have opened, and the issuer tries to change a score. Refused: CannotScoreAfterRevealStart. Our Rust tests assert the same refusal against the compiled program."
+
+## Scene 5 · 2:00–2:15 · Twelve rigging attempts (`/cheat`, simulator; optional)
+
+- **On screen:** click **Run all 12 in the simulator**, then show "12 / 12 attacks refused by BidSeal's rules" and one card's "Also asserted on the compiled program: …" line.
+- **Voiceover:** "Twelve rigging attempts, from the issuer bidding on its own tender to changing a price at reveal. They run here in the simulator, and each card names the Rust test that checks the same refusal on the compiled program."
+
+## Scene 6 · 2:15–2:30 · Limits and close (home page)
+
+- **On screen:** the "What it does not prevent" box, then the footer's "Program ID (devnet)" link.
+- **Voiceover:** "What it does not stop: an issuer and auditor who collude, a supplier who seals several bids and opens only the best one, cartels, or a biased specification. Google sign-in through Pollar is a preview here. The program is live on devnet, and its address and source are in the README. This is BidSeal."
+
+## After recording
+
+- Check the length is under 3:00 (aim for 2:30).
+- Upload, then put the link in `README.md` and `docs/SUBMISSION.md` (the `{{VIDEO_URL}}` placeholder).

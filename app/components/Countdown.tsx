@@ -24,13 +24,17 @@ export function PhaseCountdown({
   phase: TenderPhase;
   compact?: boolean;
 }) {
-  const [elapsed, setElapsed] = useState(0);
+  // Seconds since the simulator clock last moved. Derived from a keyed tick so a new
+  // baseNowSec (or status) restarts it at 0 without setting state inside the effect.
+  const tickKey = `${baseNowSec}:${tender.status}`;
+  const [tick, setTick] = useState({ key: tickKey, elapsed: 0 });
+  const elapsed = tick.key === tickKey ? tick.elapsed : 0;
 
   useEffect(() => {
-    setElapsed(0);
     if (tender.status !== "Active") return;
+    const key = `${baseNowSec}:${tender.status}`;
     const id = window.setInterval(() => {
-      setElapsed((prev) => prev + 1);
+      setTick((prev) => ({ key, elapsed: prev.key === key ? prev.elapsed + 1 : 1 }));
     }, 1000);
     return () => window.clearInterval(id);
   }, [baseNowSec, tender.status]);

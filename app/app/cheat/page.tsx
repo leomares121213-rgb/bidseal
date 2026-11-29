@@ -90,7 +90,7 @@ export default function CheatArenaPage() {
           return (
             <div
               key={item.id}
-              className="flex flex-col justify-between rounded-3xl border border-line bg-card p-5 shadow-2xs"
+              className="flex min-w-0 flex-col justify-between rounded-3xl border border-line bg-card p-5 shadow-2xs wrap-anywhere"
             >
               <div>
                 <div className="flex items-start justify-between gap-2">

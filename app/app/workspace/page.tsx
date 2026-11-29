@@ -69,12 +69,17 @@ export default function WorkspacePage() {
               onClick={startPhantomConnect}
               className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-white px-5 py-2.5 text-sm font-semibold text-ink hover:border-slate-400"
             >
-              <Wallet className="size-4 text-phantom" /> Connect Phantom Wallet
+              <Wallet className="size-4 text-phantom" /> Connect Phantom (simulator identity)
             </button>
           </div>
 
           <p className="mt-4 text-xs text-muted">
-            Google sign-in is a preview in BidSeal: it creates a simulator account and never sends tokens.
+            Here your Phantom address is only a simulator identity and nothing is signed. To sign real devnet
+            transactions, use the{" "}
+            <Link href="/devnet" className="font-semibold text-brand hover:underline">
+              live devnet flow
+            </Link>
+            . Google sign-in is a preview in BidSeal: it creates a simulator account and never sends tokens.
           </p>
         </div>
       </div>

@@ -41,14 +41,17 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                   >
                     {config.programId}
                   </a>{" "}
-                  · Most pages are an in-browser simulator; the Live devnet page sends real devnet transactions. Google
-                  sign-in via Pollar is a preview.
+                  · The Live devnet pages send real devnet transactions that you sign in Phantom. The Simulator pages
+                  run in your browser and send nothing to Solana. Google sign-in via Pollar is a preview.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-4 font-medium">
                 <Link href="/devnet" className="hover:text-ink">
                   Live devnet
+                </Link>
+                <Link href="/simulator" className="hover:text-ink">
+                  Simulator
                 </Link>
                 <Link href="/workspace" className="hover:text-ink">
                   Workspace

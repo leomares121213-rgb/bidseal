@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * BidSeal devnet seeder (records-only tenders, self-custody bidders). Replaces init-devnet-demo.mjs.
+ * BidSeal devnet seeder (records-only tenders, self-custody bidders). Run with `npm run seed-devnet` or `node scripts/seed-devnet.mjs`.
  *
  * What it does (every step is a real devnet transaction; every signature is printed):
  *   (a) "demo": a short-window tender driven end to end: 3 sealed bids, technical scores
@@ -575,6 +575,14 @@ async function main() {
   const dryRun = args.flags.has("dry-run");
   if (!["all", "demo", "judges"].includes(opts.only)) throw new Error("--only must be demo, judges or all");
   if (!Number.isFinite(opts.judgesOpenUntil)) throw new Error("--judges-open-until must be an ISO date");
+  // The program rejects any phase shorter than 60 s or longer than 30 days (InvalidWindowLength).
+  // Bidding is measured from when create_tender lands, so it gets 30 s of slack.
+  if (!(opts.commitSec >= 90 && opts.reviewSec >= 60 && opts.revealSec >= 60)) {
+    throw new Error("Demo windows too short: use --commit-sec >= 90, --review-sec >= 60 and --reveal-sec >= 60.");
+  }
+  if (!(opts.judgesReviewMin >= 1 && opts.judgesRevealHours * 3600 >= 60 && opts.judgesRevealHours <= 24 * 30)) {
+    throw new Error("Judges windows: --judges-review-min >= 1 and --judges-reveal-hours between 1/60 and 720.");
+  }
 
   const connection = new Connection(rpc, "confirmed");
   const genesis = await connection.getGenesisHash();

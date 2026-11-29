@@ -275,7 +275,8 @@ export function DevnetBidPanel({ tender, myBid, now, onChanged }: Props) {
           <p className="rounded-xl border border-amber-200 bg-gold-soft px-3 py-2 text-xs text-gold">
             <AlertTriangle className="mr-1 inline size-3.5 align-[-2px]" aria-hidden />
             After committing, download your receipt. It holds your price and the random salt. Without it you cannot
-            reveal, and nobody (including BidSeal) can recover it.
+            reveal, and nobody (including BidSeal) can recover it. Keep it private: whoever holds it can open your bid
+            (but not change it).
           </p>
         </form>
       </DevnetCard>

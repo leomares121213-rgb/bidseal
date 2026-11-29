@@ -74,6 +74,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (saved) {
         const parsed: unknown = JSON.parse(saved);
         if (isValidStoreShape(parsed)) {
+          // One-time restore of the saved simulator after mount, so the server render and the
+          // hydration render match (localStorage does not exist on the server).
+          // eslint-disable-next-line react-hooks/set-state-in-effect
           commit(parsed);
         } else {
           window.localStorage.removeItem(SIMULATOR_STORAGE_KEY);

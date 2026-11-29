@@ -9,6 +9,21 @@ import { MAX_U64, textHashHex } from "./seal";
 export const MAX_TITLE_BYTES = 64;
 export const MAX_CURRENCY_BYTES = 8;
 
+/**
+ * Window limits in minutes. The program requires every phase (bidding, scoring gap, reveal)
+ * to last 60 s to 30 days (`InvalidWindowLength`). Bidding is measured from the moment the
+ * create transaction lands, so it needs one extra minute of slack for the Phantom approval.
+ */
+export const WINDOW_LIMITS = {
+  commitMinutes: { min: 2, max: 60 * 24 * 14 },
+  reviewMinutes: { min: 1, max: 60 * 24 * 14 },
+  revealMinutes: { min: 1, max: 60 * 24 * 14 },
+} as const;
+
+function windowHint(min: number): string {
+  return `${min} minute${min === 1 ? "" : "s"} to 14 days.`;
+}
+
 export interface CreateTenderForm {
   title: string;
   currency: string;
@@ -104,12 +119,13 @@ export function validateCreateTenderForm(
   const minScore = /^\d+$/.test(form.minTechnicalScore.trim()) ? Number(form.minTechnicalScore.trim()) : NaN;
   if (!(minScore >= 0 && minScore <= 100)) errors.minTechnicalScore = "A whole number from 0 to 100.";
 
-  const commitMinutes = parseMinutes(form.commitMinutes, 1, 60 * 24 * 14);
-  const reviewMinutes = parseMinutes(form.reviewMinutes, 0, 60 * 24 * 14);
-  const revealMinutes = parseMinutes(form.revealMinutes, 1, 60 * 24 * 14);
-  if (commitMinutes === null) errors.commitMinutes = "1 minute to 14 days.";
-  if (reviewMinutes === null) errors.reviewMinutes = "0 minutes to 14 days.";
-  if (revealMinutes === null) errors.revealMinutes = "1 minute to 14 days.";
+  const { commitMinutes: commitLimit, reviewMinutes: reviewLimit, revealMinutes: revealLimit } = WINDOW_LIMITS;
+  const commitMinutes = parseMinutes(form.commitMinutes, commitLimit.min, commitLimit.max);
+  const reviewMinutes = parseMinutes(form.reviewMinutes, reviewLimit.min, reviewLimit.max);
+  const revealMinutes = parseMinutes(form.revealMinutes, revealLimit.min, revealLimit.max);
+  if (commitMinutes === null) errors.commitMinutes = windowHint(commitLimit.min);
+  if (reviewMinutes === null) errors.reviewMinutes = windowHint(reviewLimit.min);
+  if (revealMinutes === null) errors.revealMinutes = windowHint(revealLimit.min);
 
   if (Object.keys(errors).length > 0 || !auditor || commitMinutes === null || reviewMinutes === null || revealMinutes === null) {
     return { ok: false, errors };

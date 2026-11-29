@@ -1,5 +1,5 @@
-//! Regression tests for the attacks found by the pre-deploy review of 28 Nov 2026
-//! (`handoff/claude/bidseal-review.md`, section 3, IDs S1-S7).
+//! Regression tests for the attacks found by the pre-deploy security review of 28 Nov 2026
+//! (IDs S1-S7; see docs/SPEC.md, "Security model and limits").
 //!
 //! Each test began as a proof of concept that SUCCEEDED against the unfixed program. It now
 //! asserts that the attack is refused. Two problems are disclosed limits rather than fixes

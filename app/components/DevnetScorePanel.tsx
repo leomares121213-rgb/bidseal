@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCheck, PenLine } from "lucide-react";
+import { CheckCheck, PenLine, ShieldAlert } from "lucide-react";
 import { PublicKey } from "@solana/web3.js";
 import { useDevnet } from "./DevnetProvider";
 import { DevnetCard, ExplorerAddressLink, inputClass, secondaryButtonClass } from "./DevnetUi";
 import type { DevnetBid, DevnetTender } from "@/lib/devnet/accounts";
+import { shortAddress } from "@/lib/devnet/format";
 import { confirmTechnicalScoreIx, proposeTechnicalScoreIx } from "@/lib/devnet/instructions";
 import { canScore } from "@/lib/devnet/phase";
 import { textHashHex } from "@/lib/devnet/seal";
@@ -60,6 +61,28 @@ export function DevnetScorePanel({ role, tender, bids, now, onChanged }: Props) 
     if (signature) onChanged();
   }
 
+  /** Deliberately sends a late score change so the program's refusal is recorded on devnet. */
+  async function tryLateScore(bid: DevnetBid) {
+    if (!publicKey) return;
+    setBusyBid(bid.address);
+    await runAction({
+      label: "Try to change a score after the reveal started",
+      instructionName: "propose_technical_score",
+      skipSimulation: true,
+      build: () => [
+        proposeTechnicalScoreIx({
+          issuer: publicKey,
+          tender: tenderKey,
+          bidder: new PublicKey(bid.bidder),
+          score: 100,
+          evidenceHashHex: textHashHex("Score change attempted after the reveal started"),
+        }),
+      ],
+    });
+    setBusyBid(null);
+    onChanged();
+  }
+
   async function confirm(bid: DevnetBid) {
     if (!publicKey) return;
     setBusyBid(bid.address);
@@ -91,8 +114,9 @@ export function DevnetScorePanel({ role, tender, bids, now, onChanged }: Props) 
     >
       {tender.minTechnicalScore > 0 ? (
         <p className="mb-3 text-xs text-muted">
-          This tender requires a co-signed score of at least {tender.minTechnicalScore}. A bid without one cannot win,
-          so either party can block a bid by not scoring it.
+          Minimum technical score: {tender.minTechnicalScore}. Only a score that both the issuer and the auditor sign
+          below it excludes a bid. An unscored bid, or one with a single signature, stays eligible, so neither of you
+          can exclude a bidder alone. A co-signed score is final.
         </p>
       ) : (
         <p className="mb-3 text-xs text-muted">
@@ -173,6 +197,33 @@ export function DevnetScorePanel({ role, tender, bids, now, onChanged }: Props) 
           })}
         </ul>
       )}
+      {!open && role === "issuer" && tender.status === "Active" && bids.length > 0 && (
+        <div className="mt-3 space-y-2 rounded-xl border border-line bg-paper p-3 text-xs">
+          <p className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <ShieldAlert className="size-3.5 text-danger" aria-hidden /> Test the lock
+          </p>
+          <p className="text-muted">
+            Try to change a score now that prices can be opened. This one is sent without the usual pre-check, so the
+            program&apos;s refusal (<span className="font-mono">CannotScoreAfterRevealStart</span>) is recorded on
+            devnet and appears in this tender&apos;s activity. It costs only the network fee (about 0.000005 devnet
+            SOL); nothing else changes.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {bids.slice(0, 3).map((bid) => (
+              <button
+                key={bid.address}
+                type="button"
+                className={secondaryButtonClass}
+                disabled={busyBid === bid.address}
+                onClick={() => void tryLateScore(bid)}
+              >
+                Try to set {shortAddress(bid.bidder)}&apos;s score to 100
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <p className="mt-3 text-[11px] text-muted">
         Only the score and a SHA-256 fingerprint of the evaluation note go on-chain.
       </p>

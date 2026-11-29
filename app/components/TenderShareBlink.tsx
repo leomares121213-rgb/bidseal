@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, Code2, Copy, QrCode, Share2, Zap } from "lucide-react";
 import { createQrSvgDataUrl } from "@/lib/qr";
+import { useOrigin } from "@/lib/use-origin";
 import type { TenderRecord } from "@/lib/engine";
 
 interface ActionResponse {
@@ -20,7 +21,7 @@ interface ActionResponse {
 }
 
 export function TenderShareBlink({ tender }: { tender: TenderRecord }) {
-  const [origin, setOrigin] = useState("");
+  const origin = useOrigin();
   const [copied, setCopied] = useState(false);
   const [actionJson, setActionJson] = useState<string | null>(null);
   const [actionCard, setActionCard] = useState<ActionResponse | null>(null);
@@ -28,7 +29,6 @@ export function TenderShareBlink({ tender }: { tender: TenderRecord }) {
   const [actionAvailable, setActionAvailable] = useState(true);
 
   useEffect(() => {
-    setOrigin(window.location.origin);
     const url = `/api/actions/tender?id=${encodeURIComponent(tender.id)}`;
     fetch(url)
       .then(async (r) => {

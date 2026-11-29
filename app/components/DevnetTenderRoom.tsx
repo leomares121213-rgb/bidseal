@@ -47,8 +47,8 @@ function bidStatusText(bid: DevnetBid, tender: DevnetTender): string {
 function eligibilityText(bid: DevnetBid): string | null {
   if (bid.status !== "Revealed") return null;
   if (bid.meetsBounds && bid.meetsTechScore) return "Eligible";
-  if (!bid.meetsBounds && !bid.meetsTechScore) return "Outside price bounds; technical score too low or missing";
-  return bid.meetsBounds ? "Technical score too low or missing" : "Outside price bounds";
+  if (!bid.meetsBounds && !bid.meetsTechScore) return "Not eligible: outside the price bounds and co-signed score below the minimum";
+  return bid.meetsBounds ? "Not eligible: co-signed technical score below the minimum" : "Not eligible: outside the price bounds";
 }
 
 export function DevnetTenderRoom({ tenderAddress }: { tenderAddress: string }) {
@@ -247,7 +247,7 @@ export function DevnetTenderRoom({ tenderAddress }: { tenderAddress: string }) {
       </DevnetCard>
 
       <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4 wrap-anywhere">
           {(role === null || myBid) && <DevnetBidPanel tender={tender} myBid={myBid} now={now} onChanged={reload} />}
           {role && <DevnetScorePanel role={role} tender={tender} bids={bids} now={now} onChanged={reload} />}
           {role && !myBid && (
@@ -257,7 +257,7 @@ export function DevnetTenderRoom({ tenderAddress }: { tenderAddress: string }) {
           )}
         </div>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4 wrap-anywhere">
           {/* Result */}
           <DevnetCard title={tender.status === "Finalized" ? "Result (final, recorded on devnet)" : "Result"}>
             {tender.status === "Finalized" ? (
@@ -420,13 +420,17 @@ export function DevnetTenderRoom({ tenderAddress }: { tenderAddress: string }) {
           </li>
           <li>The issuer and auditor wallets cannot bid; other wallets they control can.</li>
           {tender.minTechnicalScore > 0 && (
-            <li>Scores count only when both the issuer and the auditor sign; either of them can block a bid by not scoring it.</li>
+            <li>
+              A score counts only when both the issuer and the auditor sign it, and only a co-signed score below the
+              minimum excludes a bid, so neither can exclude a bidder alone. Acting together, they can co-sign any
+              score before the reveal.
+            </li>
           )}
           <li>This is a test network: devnet SOL and these records have no monetary value.</li>
         </ul>
       </DevnetCard>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <DevnetTenderActivity tenderAddress={tender.address} />
         <DevnetWalletHistory />
       </div>

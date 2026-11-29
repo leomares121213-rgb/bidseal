@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import bs58 from "bs58";
 import { DEVNET_PROGRAM_ID } from "./config";
-import { decodeDevnetError } from "./errors";
+import { PROGRAM_ERROR_TEXT, decodeDevnetError } from "./errors";
 import { extractBidSealActions } from "./history";
-import { idlErrorByName } from "./idl";
+import { DEVNET_IDL, idlErrorByName } from "./idl";
 import { commitBidIx } from "./instructions";
 import { findTenderPda } from "./pda";
 
@@ -45,13 +45,41 @@ describe("plain-language error decoding", () => {
     expect(info).toMatchObject({ kind: "anchor", name: "AccountNotInitialized" });
   });
 
-  it("recognises a second bid from the same wallet", () => {
+  it("recognises a second bid from the same wallet (BidAlreadyCommitted)", () => {
     const info = decodeDevnetError(new Error("x"), {
-      transactionError: { InstructionError: [0, { Custom: 0 }] },
-      logs: ["Allocate: account Address { address: abc, base: None } already in use", "Program 11111111111111111111111111111111 failed: custom program error: 0x0"],
+      transactionError: { InstructionError: [0, { Custom: code("BidAlreadyCommitted") }] },
       instruction: "commit_bid",
     });
+    expect(info).toMatchObject({ kind: "program", name: "BidAlreadyCommitted" });
     expect(info.detail).toMatch(/already has a sealed bid/);
+  });
+
+  it("recognises an existing tender id (system program 'already in use')", () => {
+    const info = decodeDevnetError(new Error("x"), {
+      transactionError: { InstructionError: [0, { Custom: 0 }] },
+      logs: [
+        "Allocate: account Address { address: abc, base: None } already in use",
+        "Program 11111111111111111111111111111111 failed: custom program error: 0x0",
+      ],
+      instruction: "create_tender",
+    });
+    expect(info.detail).toMatch(/already exists for this issuer/);
+  });
+
+  it("explains the codes added by the security fixes", () => {
+    const final = decodeDevnetError(new Error("x"), {
+      transactionError: { InstructionError: [0, { Custom: code("TechnicalScoreAlreadyConfirmed") }] },
+    });
+    expect(final.detail).toMatch(/co-signed score is final/);
+    const window = decodeDevnetError(new Error("x"), {
+      transactionError: { InstructionError: [0, { Custom: code("InvalidWindowLength") }] },
+    });
+    expect(window.detail).toMatch(/at least 60 seconds/);
+  });
+
+  it("has plain-language text for every error in the IDL", () => {
+    const missing = (DEVNET_IDL.errors ?? []).filter((e) => !PROGRAM_ERROR_TEXT[e.name]).map((e) => e.name);
+    expect(missing).toEqual([]);
   });
 
   it("handles wallet rejection, missing SOL, expiry and rate limits", () => {

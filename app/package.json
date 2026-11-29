@@ -6,11 +6,11 @@
     "dev": "next dev --port 3005",
     "build": "next build",
     "start": "next start --port 3005",
-    "lint": "eslint",
+    "lint": "eslint --max-warnings 0",
     "test": "vitest run",
     "sync-idl": "node scripts/sync-idl.mjs",
     "check-idl": "vitest run lib/idl-parity.test.ts",
-    "init-devnet": "node scripts/init-devnet-demo.mjs"
+    "seed-devnet": "node scripts/seed-devnet.mjs"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.1.2",
@@ -34,6 +34,8 @@
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "4.1.11",
     "typescript": "^5",
     "vitest": "3.2.4"

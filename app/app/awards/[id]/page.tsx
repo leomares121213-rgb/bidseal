@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
 import { ArrowLeft, Award, CheckCircle2, Download, Lock, Printer } from "lucide-react";
 import { analyzeBidIntegrity, buildAuditBundle } from "@/lib/analytics";
 import { bidModeLabel, formatMoney, shortKey } from "@/lib/crypto";
 import { BIDSEAL_PROGRAM_ID } from "@/lib/engine";
 import { createQrSvgDataUrl } from "@/lib/qr";
+import { useOrigin } from "@/lib/use-origin";
 import { useBidSeal } from "@/lib/store-context";
 
 function downloadJson(filename: string, data: unknown) {
@@ -23,11 +23,7 @@ function downloadJson(filename: string, data: unknown) {
 export default function PrintableAwardCertificatePage() {
   const params = useParams<{ id: string }>();
   const { store, hydrated } = useBidSeal();
-  const [origin, setOrigin] = useState("");
-
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
+  const origin = useOrigin();
 
   const tender = store.tenders.find((t) => t.id === params.id);
   if (!tender) {
@@ -81,11 +77,11 @@ export default function PrintableAwardCertificatePage() {
       <article className="rounded-3xl border-2 border-slate-900 bg-white p-8 shadow-sm print:rounded-none print:border print:p-6 print:shadow-none sm:p-10">
         {/* Certificate Header */}
         <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-slate-900 pb-6">
-          <div className="flex items-center gap-3">
-            <span className="grid size-12 place-items-center rounded-2xl bg-slate-950 text-white">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-slate-950 text-white">
               <Lock className="size-5 text-emerald-400" />
             </span>
-            <div>
+            <div className="min-w-0 wrap-anywhere">
               <p className="text-xs font-bold uppercase tracking-[0.16em] text-brand-deep">
                 BidSeal printable certificate
               </p>

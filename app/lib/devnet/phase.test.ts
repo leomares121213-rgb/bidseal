@@ -89,6 +89,30 @@ describe("create tender form validation", () => {
     expect(result.params.requirementsHashHex).toHaveLength(64);
   });
 
+  it("keeps every phase at least 60 s long, as the program requires (InvalidWindowLength)", () => {
+    const base = { ...CREATE_TENDER_DEFAULTS, title: "t", requirements: "r", auditor };
+    // Shortest accepted schedule: 2 min bidding (1 min of slack for the wallet approval), 1 min gap, 1 min reveal.
+    const shortest = validateCreateTenderForm(
+      { ...base, commitMinutes: "2", reviewMinutes: "1", revealMinutes: "1" },
+      issuer,
+      5_000,
+      1n,
+    );
+    expect(shortest.ok).toBe(true);
+    if (shortest.ok) {
+      const { commitDeadline, revealStart, revealDeadline } = shortest.params;
+      expect(commitDeadline - 5_000).toBeGreaterThanOrEqual(120);
+      expect(revealStart - commitDeadline).toBeGreaterThanOrEqual(60);
+      expect(revealDeadline - revealStart).toBeGreaterThanOrEqual(60);
+    }
+    for (const tooShort of [{ commitMinutes: "1" }, { reviewMinutes: "0" }, { revealMinutes: "0" }]) {
+      const result = validateCreateTenderForm({ ...base, ...tooShort }, issuer, 5_000, 1n);
+      expect(result.ok, JSON.stringify(tooShort)).toBe(false);
+    }
+    const tooLong = validateCreateTenderForm({ ...base, revealMinutes: String(60 * 24 * 15) }, issuer, 5_000, 1n);
+    expect(tooLong.ok).toBe(false);
+  });
+
   it("requires an auditor that is not the issuer, and sane fields", () => {
     const sameAuditor = validateCreateTenderForm(
       { ...CREATE_TENDER_DEFAULTS, title: "x", requirements: "y", auditor: issuer.toBase58() },

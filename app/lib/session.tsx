@@ -101,6 +101,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (saved) {
         const parsed = JSON.parse(saved) as StoredLocalAuth;
         if (parsed && parsed.address) {
+          // One-time restore from browser storage after mount, so the server render and the
+          // hydration render match (localStorage does not exist on the server).
+          // eslint-disable-next-line react-hooks/set-state-in-effect
           setLocalAuth(parsed);
         }
       }

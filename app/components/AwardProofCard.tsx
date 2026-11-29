@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Award, Check, CheckCircle2, Copy, Download, Printer, Scale, Share2, ShieldCheck } from "lucide-react";
 import { analyzeBidIntegrity, buildAuditBundle } from "@/lib/analytics";
 import { bidModeShort, formatMoney, shortKey } from "@/lib/crypto";
 import type { TenderRecord } from "@/lib/engine";
 import { createQrSvgDataUrl } from "@/lib/qr";
+import { useOrigin } from "@/lib/use-origin";
 
 function downloadJson(filename: string, data: unknown) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -19,12 +20,8 @@ function downloadJson(filename: string, data: unknown) {
 }
 
 export function AwardProofCard({ tender }: { tender: TenderRecord }) {
-  const [origin, setOrigin] = useState("");
+  const origin = useOrigin();
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    setOrigin(window.location.origin);
-  }, []);
 
   const report = analyzeBidIntegrity(tender);
   const awardAmount =

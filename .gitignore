@@ -6,5 +6,7 @@ target/
 app/.next/
 app/.next-build/
 app/.env.local
+**/.env*
+!**/.env.example
 **/*.tsbuildinfo
 .DS_Store

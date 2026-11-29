@@ -24,7 +24,7 @@ export const PROGRAM_ERROR_TEXT: Record<string, string> = {
   AuditorCannotBeIssuer: "The auditor must be a different wallet from the issuer.",
   EmptyRequirementsHash: "The requirements fingerprint cannot be empty.",
   InvalidSchedule:
-    "The schedule was rejected: bidding must close in the future, the reveal must start at or after bidding closes, and the reveal window must be longer than zero. The program may also enforce minimum window lengths.",
+    "The schedule was rejected: bidding must close in the future, the reveal must start at or after bidding closes, and the reveal must end after it starts.",
   InvalidAmountBounds: "The minimum amount cannot be larger than the maximum amount.",
   InvalidTechnicalScore: "Technical scores and the minimum score must be whole numbers from 0 to 100.",
   InvalidBondAmount: "Bonded tenders need a bond above zero.",
@@ -63,7 +63,15 @@ export const PROGRAM_ERROR_TEXT: Record<string, string> = {
   UnauthorizedAuditor: "Only this tender's auditor wallet can do this.",
   UnauthorizedRelayer: "Only this tender's relayer can do this.",
   BondBoxInsufficient: "The deposit box does not hold the required bond yet.",
-  UnauthorizedRevealSigner: "Only the bidder's own wallet can reveal this bid.",
+  // No longer returned by the program (reveal_bid is permissionless); kept for old transactions.
+  UnauthorizedRevealSigner: "Only the bidder's own wallet could reveal this bid (rule of an earlier program version).",
+  TechnicalScoreAlreadyConfirmed:
+    "This bid's technical score was already co-signed by the issuer and the auditor. A co-signed score is final.",
+  InvalidWindowLength:
+    "Each phase (bidding, scoring gap and reveal) must last at least 60 seconds and at most 30 days. If Phantom took a while to approve, the bidding window may have become too short: try again.",
+  UnsupportedBondMint: "Bonds must use the program's supported token (devnet USDC).",
+  BidAlreadyCommitted:
+    "This wallet already has a sealed bid on this tender. Each wallet can bid once, and a sealed bid cannot be changed.",
 };
 
 const ANCHOR_ERROR_TEXT: Record<string, string> = {
@@ -252,7 +260,7 @@ export function decodeDevnetError(err: unknown, options: DecodeOptions = {}): De
       title: "Already exists on devnet",
       detail:
         options.instruction === "commit_bid"
-          ? "This wallet already has a sealed bid on this tender. Each wallet can bid once."
+          ? PROGRAM_ERROR_TEXT.BidAlreadyCommitted
           : options.instruction === "create_tender"
             ? "A tender with this id already exists for this issuer. Try again to use a new id."
             : "The account this action creates already exists.",
