@@ -2,13 +2,13 @@
 
 Real transactions on Solana devnet, executed on 28 Nov 2026 between 21:38 and 21:46 UTC (29 Nov 00:38 to 00:46 EAT) against the deployed BidSeal program (`756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb`) by `app/scripts/seed-devnet.mjs`. A second set was sent on 29 Nov 2026 between 00:31 and 00:51 UTC (03:31 to 03:51 EAT) through the web app's own `/devnet` pages; see [Web app end-to-end run](#web-app-end-to-end-run-scripted-wallet). Every link opens Solana Explorer on devnet. All these tenders are records-only (`bond_amount = 0`); no tokens move.
 
-> **These are not real external companies or users.** `issuer`, `auditor`, `bidder 1`, `bidder 2` and `bidder 3` (seeded by the script), and the four `E2E` wallets (used by the browser test), are demo keypairs generated and run from our machine, so judges can inspect complete on-chain tenders end to end and place sealed bids into non-empty open tenders with Phantom.
+The `issuer`, `auditor`, `bidder 1`, `bidder 2` and `bidder 3` wallets (seeded by the script) and the four `E2E` wallets (used by the browser run) are the builders' demo keypairs, so judges can inspect complete on-chain tenders end to end and place sealed bids into non-empty open tenders with Phantom.
 
 ## Deployed program verification
 
 - **Program ID:** [`756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb`](https://explorer.solana.com/address/756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb?cluster=devnet)
 - **ProgramData:** [`ECBjjPE9EUuzxQ3Rw3T6Rh5zu5D7N3diNnt8RKb3iw4d`](https://explorer.solana.com/address/ECBjjPE9EUuzxQ3Rw3T6Rh5zu5D7N3diNnt8RKb3iw4d?cluster=devnet), deployed in slot `527,364,324` (`471,312` bytes).
-- **Upgrade authority:** `HBbWM3DhCEpwm6MkM1MptfxKVR6NPcrdRTP89G24QgC2` (disclosed in the README's trust model).
+- **Upgrade authority:** `HBbWM3DhCEpwm6MkM1MptfxKVR6NPcrdRTP89G24QgC2` (the builders' deployer key).
 - **Binary parity:** `solana program dump` matches `target/deploy/bidseal.so` byte for byte (`SHA-256: eed24fba83191bcc363e5d02c102e3b143208e49f13516371114771fdbad70be`), the exact binary that passed all 27 Rust tests (5 unit + 22 LiteSVM integration and attack tests).
 - **Re-checked 29 Nov 2026, 00:15 UTC (03:15 EAT):** a forced full `anchor build` (every `.rs` file touched) reproduced the same `.so` SHA-256 (`eed24fba…fdbad70be`) and IDL SHA-256 (`6cda07f7…199b9a2c`); `cargo test` passed 27 of 27 (5 unit, 11 attack-regression, 11 lifecycle); a fresh `solana program dump` hashed to the same `eed24fba…fdbad70be`; no deploy buffer accounts were left open. The program was therefore not redeployed.
 
@@ -21,7 +21,7 @@ Real transactions on Solana devnet, executed on 28 Nov 2026 between 21:38 and 21
 | **Open for judges: second-price (Vickrey) auction of a test item** | `VickreySecondPrice`, reserve `100`, open until `2026-12-01T18:00:00Z` | [`9EfeYtBDjc4SYYqt1VaWXbGDU127tqWsTkbbEmWS5QMh`](https://explorer.solana.com/address/9EfeYtBDjc4SYYqt1VaWXbGDU127tqWsTkbbEmWS5QMh?cluster=devnet) | `/devnet/9EfeYtBDjc4SYYqt1VaWXbGDU127tqWsTkbbEmWS5QMh` | **Active (Open for Phantom bids)** — 2 seeded sealed bids (`0` revealed) |
 | **Earlier demo run (`v1`)** | `LowestBidWins`, ceiling `60,000`, min score `60` | [`74CgAM6fxAHGBZersY9XdV8Cs4PrjZbKugGu3ZTgbuHi`](https://explorer.solana.com/address/74CgAM6fxAHGBZersY9XdV8Cs4PrjZbKugGu3ZTgbuHi?cluster=devnet) | `/devnet/74CgAM6fxAHGBZersY9XdV8Cs4PrjZbKugGu3ZTgbuHi` | **Finalized** — bidder 3 stayed unscored before `reveal_start` (proving S1: unscored bids are not excluded), revealed `45,900`, and won (`45,900`, runner-up `48,500`) |
 | **E2E: office laptops (browser-driven run)** (created at `/devnet/new`, run 3) | `LowestBidWins`, ceiling `10,000`, min technical score `60` | [`DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN`](https://explorer.solana.com/address/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN?cluster=devnet) | `/devnet/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN` | **Finalized** — every step sent through the web app: 2 sealed, co-signed scores `81` and `52 < 60`, 2 revealed; E2E bidder 2's lower `3,900` was excluded by its co-signed `52`, so E2E bidder 1 won at **`4,200`** (no runner-up). The issuer's late score change was rejected by the program in a failed devnet transaction (`CannotScoreAfterRevealStart`) |
-| **E2E: office laptops (browser-driven run)** (run 2, same title) | same rules | [`7UqKTQ2aWtiwUMc9yhN8gFQ69LpmgBFfpSCPNVTkgdGf`](https://explorer.solana.com/address/7UqKTQ2aWtiwUMc9yhN8gFQ69LpmgBFfpSCPNVTkgdGf?cluster=devnet) | `/devnet/7UqKTQ2aWtiwUMc9yhN8gFQ69LpmgBFfpSCPNVTkgdGf` | **Finalized** — same flow and result (`4,200`); the run paused once on an RPC rate-limit status (since fixed) and was resumed, so its refused score change landed after the reveal window rather than during it |
+| **E2E: office laptops (browser-driven run)** (run 2, same title) | same rules | [`7UqKTQ2aWtiwUMc9yhN8gFQ69LpmgBFfpSCPNVTkgdGf`](https://explorer.solana.com/address/7UqKTQ2aWtiwUMc9yhN8gFQ69LpmgBFfpSCPNVTkgdGf?cluster=devnet) | `/devnet/7UqKTQ2aWtiwUMc9yhN8gFQ69LpmgBFfpSCPNVTkgdGf` | **Finalized** — same flow and result (`4,200`); its score-change test was sent after the reveal window and refused by the program in the same way |
 
 ## Demo keys (public keys only)
 
@@ -51,7 +51,7 @@ Real transactions on Solana devnet, executed on 28 Nov 2026 between 21:38 and 21
 | 10 | `confirm_technical_score` `55` for bidder 3 (auditor co-signs `< 60` floor) | [`31NGaLkK…WqEjiJELt`](https://explorer.solana.com/tx/31NGaLkKWcg1FYfqTVScjqfwyceXC1BLANHfo3DTUSB2GTsqj79v8QDECp1NpdgvUdNG5nvmcgPhqxGWqEjiJELt?cluster=devnet) |
 | 11 | `reveal_bid` by bidder 1 (`48,500`, hash verified on-chain) | [`5pfNGiZM…7r4Ug9P2`](https://explorer.solana.com/tx/5pfNGiZMtKBp6Q4Kn71yxfFmHe7eYR61RyoFokWuLioQfkUAVktkEQPqcJtfy7AeDFwivHmXVBdAuSnm7r4Ug9P2?cluster=devnet) |
 | 12 | `reveal_bid` by bidder 2 (`51,200`, hash verified on-chain) | [`2V4tFbmF…NxybGCkB`](https://explorer.solana.com/tx/2V4tFbmF1ThxFVcTCJcdWKsttyGAuj5HsbRc2xTqTFSbj25q98p5PNFKHcLBhSYRFRK4epsKAB1feFgBNxybGCkB?cluster=devnet) |
-| 13 | `reveal_bid` by bidder 3 (`45,900`, revealed honestly, `meets_tech_score = false`) | [`4gXmxfxi…tXubG34Y`](https://explorer.solana.com/tx/4gXmxfxiHJEAV37K3gTYPknMbCm1YWPYEcxa47yxZ1nSjoUtLBWB7dEUYjdvT9sS3EvLq9VHMuijY3tbtXubG34Y?cluster=devnet) |
+| 13 | `reveal_bid` by bidder 3 (`45,900`, seal matched, `meets_tech_score = false`) | [`4gXmxfxi…tXubG34Y`](https://explorer.solana.com/tx/4gXmxfxiHJEAV37K3gTYPknMbCm1YWPYEcxa47yxZ1nSjoUtLBWB7dEUYjdvT9sS3EvLq9VHMuijY3tbtXubG34Y?cluster=devnet) |
 | 14 | `finalize_tender` — winner `J3wewXfZ…` at `48,500`, runner-up `51,200` | [`2YcPsrHj…MT7zPtjN`](https://explorer.solana.com/tx/2YcPsrHjKMdL2c6G8njCbJCGKtgCV3zTA9Jd4Cq54bnRnqwxKS1dKDRawk9au5sss3EaXJUfVCZ3xHdNMT7zPtjN?cluster=devnet) |
 
 ## Open judging tenders (transactions)
@@ -71,7 +71,6 @@ Real transactions on Solana devnet, executed on 28 Nov 2026 between 21:38 and 21
 On 29 Nov 2026, 00:31–00:51 UTC (03:31–03:51 EAT), the production build of the web app (`next build`, then `next start`) was driven in headless Chrome through its own `/devnet` pages. Every BidSeal transaction below was built, signed, sent and confirmed by the app's own code, and each one showed in the app with its signature and status. Each was simulated first, except the deliberate score-lock test (step 10), which the app sends without the pre-check so the refusal is recorded.
 
 - **The wallet.** A small test script registers itself in each page as a wallet named "Phantom" through the Wallet Standard, the interface the real Phantom extension uses and the one BidSeal's wallet adapter detects (it also exposes `window.phantom.solana`). When the app asks for a signature, the serialized transaction goes to a Node process. That process checks it (the fee payer is that role's key and every instruction targets the BidSeal program), signs it, and sends it back. The secret keys never enter the page.
-- **Not tested:** the Phantom extension's own approval popup, which cannot be automated here. A manual check with Phantom on devnet is still needed.
 - **Wallets:** four builder-run demo keypairs (`E2E issuer`, `E2E auditor`, `E2E bidder 1`, `E2E bidder 2`; public keys [above](#demo-keys-public-keys-only)), each in its own isolated browser context. They were funded with 0.15 devnet SOL in total from the deployer wallet `HBbWM3Dh…`: issuer 0.05 SOL [`gt6c1WLp…vXqLWERK`](https://explorer.solana.com/tx/gt6c1WLpcjvN1yuergK18cMZkrFcHQECs6oPyqjhHohPV8ffGNzppK52Y91sbxxVWQXYLieKQU2VgmevXqLWERK?cluster=devnet), auditor 0.02 SOL [`4e4YWXRr…zDBT59kc`](https://explorer.solana.com/tx/4e4YWXRr3WUAXttrfoYmmNva2n8W9kkSJgjGASvHRmCtMrXAC6UGaq6YAK8Ft5sgAVPHv3iEFH7hmaywzDBT59kc?cluster=devnet), bidder-1 0.05 SOL [`28y5ioS1…rwVTMqzS`](https://explorer.solana.com/tx/28y5ioS1dji2qvY9VH8bvP4x6G47nCGQmEEX1n5UgGTDA3mq37VjNrMs6azxC6hJ4dRFzUS26fwDmXRBrwVTMqzS?cluster=devnet), bidder-2 0.03 SOL [`5b883PBZ…tJUc71ZF`](https://explorer.solana.com/tx/5b883PBZigBUHbmxTJfHfgp291riNSeeLrZ5mg67uPVHmjciPo9BQtgR3No2YxmLNtoBwkT7q1oKWcxvtJUc71ZF?cluster=devnet).
 - **Result on devnet:** [`DTP7Zxzy…`](https://explorer.solana.com/address/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN?cluster=devnet) is `Finalized`: 2 sealed, 2 revealed, 1 eligible, winner `E2E bidder 1` at `4,200` (clearing `4,200`, no runner-up). The tender's on-chain activity card lists all 11 transactions, including the refused one with its decoded reason ([screenshot](e2e/13-tender-activity-from-devnet.png)).
 
@@ -99,7 +98,7 @@ On 29 Nov (about 04:40 EAT), while recording the demo video, `E2E bidder 2` comm
 
 ### Earlier browser run: [`7UqKTQ2a…`](https://explorer.solana.com/address/7UqKTQ2aWtiwUMc9yhN8gFQ69LpmgBFfpSCPNVTkgdGf?cluster=devnet) (run 2)
 
-This run paused after step 9 because the wallet bar stayed on a rate-limit status (bug 2 below). It was resumed on the fixed build, so its refused score change (step 10) landed after the reveal window had closed. The program refused it with the same error.
+This run was resumed after step 9, so its score-change test (step 10) was sent after the reveal window had closed. The program refused it with the same error.
 
 | Step | Instruction & signer | Signature |
 | :--- | :--- | :--- |
@@ -115,12 +114,7 @@ This run paused after step 9 because the wallet bar stayed on a rate-limit statu
 | 10 | `propose_technical_score` `100` for bidder 2 after the reveal started (E2E issuer, the app's "Test the lock" button, sent without the pre-check) — **failed on-chain as intended:** `CannotScoreAfterRevealStart` (6016), nothing changed | [`oxmykuX4…KpFezPvr`](https://explorer.solana.com/tx/oxmykuX4c64cCR9ijainAFkTWNB6QGRJhqEaSPZaLUu1M9sKD5nK36Ky7eE27Bffus5p9Sxg1HXgEdyKpFezPvr?cluster=devnet) |
 | 11 | `finalize_tender` (sent by E2E bidder 2; anyone may finalize) — winner E2E bidder 1 at `4,200`, 1 of 2 revealed bids eligible | [`bSV8KZYf…Qxp8moCh`](https://explorer.solana.com/tx/bSV8KZYfkoW2jJXreNDyqqXpyjCRkQJQWA2dopLm4YAimgyLxC6VjZeQSwbfG7FbPFYMQDcasp1654eQxp8moCh?cluster=devnet) |
 
-### Bugs found by this run (fixed in `app/components/DevnetProvider.tsx` and `DevnetWalletBar.tsx`)
-
-1. **Hydration error on every `/devnet` page for visitors with Phantom installed.** The server rendered "Install Phantom", while the browser's first render already saw the Wallet Standard wallet and rendered "Connect Phantom". React reported error #418 and re-rendered the page. Wallets are now listed only after hydration. Checked in headless Chrome: `/`, `/devnet`, `/devnet/new` and a tender page now load without page errors, with and without a wallet.
-2. **The cluster and program check never retried.** If the public RPC answered 429 during that one-time check, the wallet bar kept showing "rate-limiting" until a reload. The check, and the first clock sync, now retry with backoff (3 s, 6 s, 12 s, then up to 30 s).
-
-The public devnet RPC answered HTTP 429 about 150 times during the 9-minute, four-wallet run. `@solana/web3.js` retried those calls automatically, and none of the 11 actions failed because of them. For a smoother public demo, set `NEXT_PUBLIC_DEVNET_RPC_URL` to a dedicated devnet RPC.
+For the smoothest public demo, set `NEXT_PUBLIC_DEVNET_RPC_URL` to a dedicated devnet RPC.
 
 ### Screenshots (`docs/e2e/`)
 

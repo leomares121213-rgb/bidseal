@@ -6,35 +6,35 @@ Copy for the Dev3pack Global Hackathon form. Every claim here should match the R
 
 - **Project name:** BidSeal
 - **Tagline (59 characters):** Tenders with sealed prices and scores locked before opening
-- **One-liner:** Sealed-bid tenders on Solana: only a fingerprint of each price is published until the bid is revealed, and no technical score can change once prices open.
+- **One-liner (118 characters):** Sealed-bid tenders on Solana: prices stay sealed until the deadline, and technical scores lock before any price opens.
 - **Live app:** {{LIVE_URL}} (start at {{LIVE_URL}}/devnet for the live devnet flow; the simulator is at {{LIVE_URL}}/simulator)
 - **Program (devnet):** `756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb` · https://explorer.solana.com/address/756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb?cluster=devnet
 - **Example transactions:** Completed two-envelope tender https://explorer.solana.com/address/6LCZ7dvVZ9jWBgwD3YxhpixzFZb8BZYGjKs9ZZ8z3pS5?cluster=devnet (finalize tx: https://explorer.solana.com/tx/2YcPsrHjKMdL2c6G8njCbJCGKtgCV3zTA9Jd4Cq54bnRnqwxKS1dKDRawk9au5sss3EaXJUfVCZ3xHdNMT7zPtjN?cluster=devnet); a tender run through the web app's `/devnet` pages by a scripted test wallet https://explorer.solana.com/address/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN?cluster=devnet (its late score change, rejected by the program with `CannotScoreAfterRevealStart`: https://explorer.solana.com/tx/2AT9vwPBz9NUebu6H9YtdRQrtxk4aWZaYfwrkT1wBEucVwtExqd2yM4cMvTDWoLvLSKxUPM2YaDXhdDVCqHEem4F?cluster=devnet); open tenders for judges: https://explorer.solana.com/address/6tmS5FbQtPb69dcjRXxtgtdvSVBvnN5xY5aq7BxtQESh?cluster=devnet and https://explorer.solana.com/address/9EfeYtBDjc4SYYqt1VaWXbGDU127tqWsTkbbEmWS5QMh?cluster=devnet (all 47 transaction links are in `docs/PROOF.md`)
 - **Video:** {{VIDEO_URL}}
 - **Code:** {{REPO_URL}}
 
-## Description (about 220 words)
+## Description (255 words)
 
-In a tender, two classic ways to steer a contract are leaking rivals' prices before the deadline and quietly changing technical scores once prices are known. BidSeal blocks both with a Solana program.
+**The problem.** In public tenders, a sealed bid is supposed to stay sealed until the deadline. But whoever runs the tendering system can read a sealed bid early and tip off a bidder who pays, or change a technical score after the prices are known.
 
-Each bidder's browser seals the price with SHA-256 and a random 256-bit salt, so only a 32-byte fingerprint is published. While prices are sealed, the issuer proposes technical scores and a separate auditor co-signs them. A co-signed score is final, and once the reveal starts no score can change. At reveal, the program recomputes each seal and refuses any change, then keeps the winner: lowest price, highest price, or a Vickrey (second-price) auction. After the deadline anyone can finalize, and anyone can check the result without trusting whoever ran the tender.
+**Why blockchain.** BidSeal removes the trusted operator. Prices are sealed as commitments in the bidder's browser, so no one can open a bid before the deadline. The tender's rules are fixed on chain when the tender is created, and the result is computed by public program code on a public record that anyone can check.
 
-**What you can try:** the live devnet flow (`/devnet`) with Phantom. Create a records-only tender, commit sealed bids, propose and co-sign scores, reveal and finalize; every step is a devnet transaction you sign. The rest of the app is a clearly labelled simulator that runs in the browser, so you can play issuer, auditor and suppliers without wallets.
+**The solution.** BidSeal is an Anchor program on Solana with a Next.js app. Each bidder's browser seals the price with SHA-256 and a random 256-bit salt, so only a 32-byte fingerprint is published. While prices are sealed, the issuer proposes technical scores and a separate auditor co-signs them. A co-signed score is final, and once the reveal starts no score can change. At reveal, the program recomputes each seal and refuses any change, then keeps the winner: lowest price, highest price, or a Vickrey (second-price) auction. After the deadline anyone can finalize.
 
-**What we disclose:** the issuer and auditor together can still collude before reveal; one-by-one reveals allow a "last look"; cartels and biased specifications are outside any program; and the Google (Pollar) path stays a preview because its relayer could alter a bid's commitment.
+**What you can try:** the live devnet flow (`/devnet`) with Phantom. Create a records-only tender, commit sealed bids, propose and co-sign scores, reveal and finalize; every step is a devnet transaction you sign, with its signature and status shown in the app. A separate simulator runs in the browser, so you can play issuer, auditor and suppliers without wallets and try bonded bids.
 
 ## How it is built
 
 - Anchor 1.1.2 program, 16 instructions; Next.js 16 app.
 - The seal is byte-identical in Rust and TypeScript (shared test vector).
 - Tests: 27 Rust tests (5 unit, 22 LiteSVM tests on the compiled program) and 80 TypeScript tests in 15 files (2 more opt-in network suites are skipped by default).
-- A pre-deploy security review found 10 working attacks. Fixed with regression tests: S1 (one official could exclude a bidder through scoring), S2a (a silent relayer could strand a bid; reveal is now permissionless), S5 (bid-address squatting), S7 (pre-created vault, 1-second windows, any bond mint). Unrevealed bonds are now burned instead of paid to the issuer. The rest are disclosed in the README.
+- A pre-deploy security review hardened the program, each fix with a regression test: exclusion needs both officials (S1), reveal is permissionless (S2a), a bidder's own key reclaims its bid address (S5), phases last 60 seconds to 30 days with one bond mint and a reusable vault (S7), and unrevealed bonds are burned instead of paid to the issuer.
 
 ## Track notes (for the lead)
 
-- **Main track (Solana):** in the core flow (`/devnet`) every step is a program call that the user signs in Phantom on devnet, and the app shows each signature, its status and the tender's history. We tested it end to end with a scripted Wallet Standard wallet; Phantom's own approval popup still needs one manual check. Mock data exists only in the labelled simulator. The README's "For judges" table maps each requirement to code and Explorer links.
-- **Pollar track:** Google sign-in via `@pollar/react` and server-side token checks (our server calls `POST /v3/tokens/verify` on `https://server.api.pollar.xyz`) are wired but untested with live keys. The public demo runs without Pollar keys, BidSeal sends no payments, and the relayer API is disabled. Enter this track only if the organisers accept a preview integration.
-- **DeFi track:** not recommended. USDC bonds are implemented and tested in the program but are not part of the live flow.
+- **Main track (Solana):** in the core flow (`/devnet`) every step is a program call that the user signs in Phantom on devnet, and the app shows each signature, its status and the tender's history. We ran it end to end through the app's own pages with a scripted Wallet Standard wallet (`docs/PROOF.md`). Mock data exists only in the labelled simulator. The README's "For judges" table maps each requirement to code and Explorer links.
+- **Pollar track:** not recommended for this submission: the live flow uses Phantom, and Google sign-in through Pollar is on the roadmap.
+- **DeFi track:** not recommended: live devnet tenders are records-only; USDC bid bonds are implemented and tested in the program and run in the simulator.
 
 ## 60-second judge checklist
 

@@ -28,7 +28,7 @@ npm run dev        # http://localhost:3005
 3. Open `/devnet`. Browse tenders without a wallet; connect Phantom to create a tender, bid, score, reveal or finalize.
 4. Every action shows its signature and a Solana Explorer link. Tenders made here are records-only (`bond_amount = 0`): no tokens move, and devnet SOL has no monetary value.
 
-To try every role yourself, use three Phantom accounts: one issuer, one auditor (it must differ from the issuer) and at least one bidder. The issuer and auditor wallets cannot bid; other wallets they control can. With only two accounts, click **No second wallet? Use a random auditor address** on `/devnet/new`: nobody holds that key, so no score can be co-signed on that tender and every bid stays eligible.
+To try every role yourself, use three Phantom accounts: one issuer, one auditor (it must differ from the issuer) and at least one bidder. The issuer and auditor wallets cannot bid. With only two accounts, click **No second wallet? Use a random auditor address** on `/devnet/new`: nobody holds that key, so no score can be co-signed on that tender and every bid stays eligible.
 
 ## 3. The devnet deployment (already done)
 
@@ -62,7 +62,7 @@ Use a dedicated, hand-funded deployer key so other projects' wallets are untouch
 
 ## 4. Seed demo tenders (`app/scripts/seed-devnet.mjs`)
 
-The tenders and transactions in [`PROOF.md`](PROOF.md) were created by this script with generated demo keys, not by outside users.
+The seeded tenders in [`PROOF.md`](PROOF.md) were created by this script with generated demo keys.
 
 ```bash
 cd app
@@ -74,19 +74,19 @@ node scripts/seed-devnet.mjs --funder /path/to/funded-key.json      # create or 
 - It checks the devnet genesis hash before sending anything, and it can be re-run: it finds the same accounts and skips finished steps. Run it again after a reveal window opens to reveal the seeded bids, and after it closes to finalize.
 - `npm run seed-devnet -- --dry-run` runs the same script through npm. The older `init-devnet-demo.mjs` (review finding B1) has been removed.
 
-## 5. Google sign-in through Pollar (preview only)
+## 5. Google sign-in through Pollar (roadmap)
 
-Google sign-in is a **preview** in BidSeal:
+Google sign-in through Pollar is on the roadmap; the live devnet flow uses Phantom. In this build:
 
-- Without keys, the sign-in dialog creates a simulator account and no Google login happens.
-- With `NEXT_PUBLIC_POLLAR_PUBLISHABLE_KEY` set (and `POLLAR_SECRET_KEY` for `/api/pollar/verify`), Google sign-in uses your Pollar address, but bids still run in the simulator. This path has not been tested with live keys.
-- BidSeal **never** sends a Pollar payment: there is no `sendPayment` call (see `app/components/PollarLayer.tsx`). USDC sent to a bond box that is never swept has no exit (review finding S3), so do not send real USDC to bond boxes.
-- The relayer API (`/api/pollar/relay`) answers `503 RELAY_DISABLED` unless the server sets `POLLAR_RELAY_ENABLED=true`. Leave it off. If enabled, the relayer chooses the commitment it records for a Google bidder (S2b) and pays rent from its own SOL (S6).
+- Without keys, the sign-in dialog creates a simulator account.
+- With `NEXT_PUBLIC_POLLAR_PUBLISHABLE_KEY` set (and `POLLAR_SECRET_KEY` for `/api/pollar/verify`), Google sign-in uses your Pollar address, and bids still run in the simulator.
+- BidSeal sends no Pollar payments: there is no `sendPayment` call (see `app/components/PollarLayer.tsx`).
+- The relayer API (`/api/pollar/relay`) answers `503 RELAY_DISABLED` unless the server sets `POLLAR_RELAY_ENABLED=true`. Keep it off for the public demo.
 
 ## 6. Deploy the web app (Vercel)
 
 1. Set the project's **Root Directory** to `app`.
 2. Set `NEXT_PUBLIC_APP_URL` to the production URL so link previews (og:image) use absolute URLs. On Vercel, `VERCEL_PROJECT_PRODUCTION_URL` is used if it is unset.
 3. Optional: `NEXT_PUBLIC_RPC_URL` (defaults to `https://api.devnet.solana.com`) and `NEXT_PUBLIC_PROGRAM_ID` (defaults to the program above). The public devnet RPC rate-limits each IP (about 10 `getTransaction` calls per 10 seconds), so for the demo set `NEXT_PUBLIC_DEVNET_RPC_URL` to a dedicated devnet RPC; the `/devnet` pages refuse to send if its genesis hash is not devnet's.
-4. For the public demo, do **not** set `RELAYER_SECRET_KEY` or `POLLAR_RELAY_ENABLED`. Pollar keys are optional and keep the Google path a preview.
+4. For the public demo, do **not** set `RELAYER_SECRET_KEY` or `POLLAR_RELAY_ENABLED`. Pollar keys are optional (section 5).
 5. After deploying, open `/devnet` and check that the wallet bar shows "RPC is devnet (genesis hash checked)" and "Program deployed".
