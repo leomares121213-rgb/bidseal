@@ -79,6 +79,8 @@ On 29 Nov 2026, 00:31–00:51 UTC (03:31–03:51 EAT), the production build of t
 
 From `/devnet` (wallet not connected, then connected), the test opened the tender from the "Open for bids" list and committed a sealed bid with `E2E bidder 1`: `commit_bid` [`2d4hmiJA…TN7jdXCL`](https://explorer.solana.com/tx/2d4hmiJAYATdjydkxJeSZ5zGEMwTWqnhw5ZbgMiQtkD1VqbqktKSxodkXx5GfkNCFEnm5dd6hgVt8Rx8TN7jdXCL?cluster=devnet). The price stays sealed: it is only in that wallet's private receipt, which is not in this repository.
 
+On 29 Nov (about 04:40 EAT), while recording the demo video, `E2E bidder 2` committed one more sealed bid on the same tender from the production build: `commit_bid` [`4SHEnx9N…5iBgqA`](https://explorer.solana.com/tx/4SHEnx9NKsWZzbiajakVR6uPK7xQzs2YoH1EaHmsKMBBUZSuTSrBtjG2GRku8nbaVNQPeMQgVDCXPThfBh5iBgqA?cluster=devnet) (a scripted test wallet; the price stays sealed until the reveal window). The tender now holds 4 sealed bids.
+
 ### Full lifecycle in the browser: [`DTP7Zxzy…`](https://explorer.solana.com/address/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN?cluster=devnet) (run 3, uninterrupted)
 
 | Step | Instruction & signer | Signature |
