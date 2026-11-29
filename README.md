@@ -10,11 +10,11 @@
 
 | | |
 | :--- | :--- |
-| **Live app** | {{LIVE_URL}}. Start at {{LIVE_URL}}/devnet: real devnet transactions that you sign in Phantom. |
+| **Live app** | https://bidseal.vercel.app. Start at https://bidseal.vercel.app/devnet: real devnet transactions that you sign in Phantom. |
 | **Program (devnet)** | [`756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb`](https://explorer.solana.com/address/756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb?cluster=devnet) (`471,312` bytes, slot `527,364,324`, matches `target/deploy/bidseal.so` SHA-256 `eed24fba…`) |
 | **Example tender transactions** | Completed 14-tx two-envelope tender [`6LCZ7dvV…`](https://explorer.solana.com/address/6LCZ7dvVZ9jWBgwD3YxhpixzFZb8BZYGjKs9ZZ8z3pS5?cluster=devnet) ([seal](https://explorer.solana.com/tx/5a1f65eqS4zYsXWdKvD5biwoy3xjzPL6dfMuWyMZm9bKzNwqXw6Zzfe5wJsCKjUs7qZh1BUqwbuPYhiJsnXfiMZn?cluster=devnet) · [propose score](https://explorer.solana.com/tx/29ksgvoyHGQGFb8aMHmJiLp16BMLP2xZgLJyAMC8Lnw7aNnB9MQyR8ck3mqdKDhnX7cDgCzZvqVaYUjo6Vtx7CSM?cluster=devnet) · [auditor co-sign](https://explorer.solana.com/tx/31NGaLkKWcg1FYfqTVScjqfwyceXC1BLANHfo3DTUSB2GTsqj79v8QDECp1NpdgvUdNG5nvmcgPhqxGWqEjiJELt?cluster=devnet) · [reveal](https://explorer.solana.com/tx/5pfNGiZMtKBp6Q4Kn71yxfFmHe7eYR61RyoFokWuLioQfkUAVktkEQPqcJtfy7AeDFwivHmXVBdAuSnm7r4Ug9P2?cluster=devnet) · [finalize](https://explorer.solana.com/tx/2YcPsrHjKMdL2c6G8njCbJCGKtgCV3zTA9Jd4Cq54bnRnqwxKS1dKDRawk9au5sss3EaXJUfVCZ3xHdNMT7zPtjN?cluster=devnet)) · Run through the web app's own `/devnet` pages by a scripted test wallet: [`DTP7Zxzy…`](https://explorer.solana.com/address/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN?cluster=devnet) ([create](https://explorer.solana.com/tx/2UYTNpxvKLfvuNQrUeav2yK8ypb3dU464QTkRmGx6x4q3yoACSTLhT5MZwWTxdvkzXhgAUzCBZBEEmeS253t5Rck?cluster=devnet) · [late score change, rejected by the program](https://explorer.solana.com/tx/2AT9vwPBz9NUebu6H9YtdRQrtxk4aWZaYfwrkT1wBEucVwtExqd2yM4cMvTDWoLvLSKxUPM2YaDXhdDVCqHEem4F?cluster=devnet) · [finalize](https://explorer.solana.com/tx/RmwaHBfqBfgrov4e98ELy8F3n76c9wai2WYBtQMBhBJC9XFwQQuEFRBsrQgvAiuTt5DoTiAyJS95H3wVziDNnkN?cluster=devnet)) · Open tenders for judges: [procurement](https://explorer.solana.com/address/6tmS5FbQtPb69dcjRXxtgtdvSVBvnN5xY5aq7BxtQESh?cluster=devnet), [Vickrey](https://explorer.solana.com/address/9EfeYtBDjc4SYYqt1VaWXbGDU127tqWsTkbbEmWS5QMh?cluster=devnet) · Full trace (the builders' demo keys and scripted test wallet): [`docs/PROOF.md`](docs/PROOF.md) |
-| **Demo video** | {{VIDEO_URL}} |
-| **Source** | {{REPO_URL}} |
+| **Demo video** | https://youtu.be/GSqSuuRUj0A |
+| **Source** | https://github.com/leomares121213-rgb/bidseal |
 
 ## For judges: Dev3pack requirements and where to check them
 
@@ -25,9 +25,9 @@
 | Wallet support | Phantom, through `@solana/wallet-adapter-react` and the Wallet Standard: [`app/components/DevnetWalletBar.tsx`](app/components/DevnetWalletBar.tsx). Phantom only signs; the app sends through its devnet RPC and refuses to send if that RPC's genesis hash is not devnet's. The recorded end-to-end run used a scripted Wallet Standard wallet ([`docs/PROOF.md`](docs/PROOF.md#web-app-end-to-end-run-scripted-wallet)). |
 | Token handling | Live devnet tenders are records-only (`bond_amount = 0`): no tokens move, and wallets pay only devnet SOL fees and rent. USDC bid bonds (escrow, refund, burn of unrevealed bonds) are implemented in the program and tested in [`programs/bidseal/tests/`](programs/bidseal/tests/), and the simulator runs them in the browser. |
 | Transaction signatures, status and history in the app | Each action shows its status ("Checking with the program…", "Waiting for your approval in Phantom…", "Sending to devnet…", "Waiting for confirmation…", then "Confirmed" or the decoded program error) and its signature with an Explorer link: [`app/components/DevnetTxPanel.tsx`](app/components/DevnetTxPanel.tsx). History is read back from devnet for each tender and each connected wallet: [`app/components/DevnetActivity.tsx`](app/components/DevnetActivity.tsx), [`app/lib/devnet/history.ts`](app/lib/devnet/history.ts). Screenshots: [commit confirmed](docs/e2e/04-judge-tender-commit-confirmed.png), [late score change rejected](docs/e2e/11-score-lock-refused-on-devnet.png), [tender history](docs/e2e/13-tender-activity-from-devnet.png). |
-| Demo video (under 3 minutes) | {{VIDEO_URL}} (script: [`docs/VIDEO-SCRIPT.md`](docs/VIDEO-SCRIPT.md)) |
+| Demo video (under 3 minutes) | https://youtu.be/GSqSuuRUj0A (script: [`docs/VIDEO-SCRIPT.md`](docs/VIDEO-SCRIPT.md)) |
 | README with setup and program ID | Program ID at the top of this file; setup in [Run it locally](#run-it-locally); full runbook in [`docs/OPERATIONS.md`](docs/OPERATIONS.md). |
-| Public repository and live demo | {{REPO_URL}} · {{LIVE_URL}} |
+| Public repository and live demo | https://github.com/leomares121213-rgb/bidseal · https://bidseal.vercel.app |
 
 ## Live and simulated parts
 

@@ -7,11 +7,11 @@ Copy for the Dev3pack Global Hackathon form. Every claim here should match the R
 - **Project name:** BidSeal
 - **Tagline (59 characters):** Tenders with sealed prices and scores locked before opening
 - **One-liner (118 characters):** Sealed-bid tenders on Solana: prices stay sealed until the deadline, and technical scores lock before any price opens.
-- **Live app:** {{LIVE_URL}} (start at {{LIVE_URL}}/devnet for the live devnet flow; the simulator is at {{LIVE_URL}}/simulator)
+- **Live app:** https://bidseal.vercel.app (start at https://bidseal.vercel.app/devnet for the live devnet flow; the simulator is at https://bidseal.vercel.app/simulator)
 - **Program (devnet):** `756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb` · https://explorer.solana.com/address/756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb?cluster=devnet
 - **Example transactions:** Completed two-envelope tender https://explorer.solana.com/address/6LCZ7dvVZ9jWBgwD3YxhpixzFZb8BZYGjKs9ZZ8z3pS5?cluster=devnet (finalize tx: https://explorer.solana.com/tx/2YcPsrHjKMdL2c6G8njCbJCGKtgCV3zTA9Jd4Cq54bnRnqwxKS1dKDRawk9au5sss3EaXJUfVCZ3xHdNMT7zPtjN?cluster=devnet); a tender run through the web app's `/devnet` pages by a scripted test wallet https://explorer.solana.com/address/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN?cluster=devnet (its late score change, rejected by the program with `CannotScoreAfterRevealStart`: https://explorer.solana.com/tx/2AT9vwPBz9NUebu6H9YtdRQrtxk4aWZaYfwrkT1wBEucVwtExqd2yM4cMvTDWoLvLSKxUPM2YaDXhdDVCqHEem4F?cluster=devnet); open tenders for judges: https://explorer.solana.com/address/6tmS5FbQtPb69dcjRXxtgtdvSVBvnN5xY5aq7BxtQESh?cluster=devnet and https://explorer.solana.com/address/9EfeYtBDjc4SYYqt1VaWXbGDU127tqWsTkbbEmWS5QMh?cluster=devnet (all 47 transaction links are in `docs/PROOF.md`)
-- **Video:** {{VIDEO_URL}}
-- **Code:** {{REPO_URL}}
+- **Video:** https://youtu.be/GSqSuuRUj0A
+- **Code:** https://github.com/leomares121213-rgb/bidseal
 
 ## Description (255 words)
 
@@ -38,7 +38,7 @@ Copy for the Dev3pack Global Hackathon form. Every claim here should match the R
 
 ## 60-second judge checklist
 
-1. Open {{LIVE_URL}}/devnet with Phantom on devnet. Open a tender and follow a transaction to Explorer. On `/devnet/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN`, the tender's on-chain activity shows a late score change rejected by the program (`CannotScoreAfterRevealStart`).
+1. Open https://bidseal.vercel.app/devnet with Phantom on devnet. Open a tender and follow a transaction to Explorer. On `/devnet/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN`, the tender's on-chain activity shows a late score change rejected by the program (`CannotScoreAfterRevealStart`).
 2. Check the program on Explorer: https://explorer.solana.com/address/756TL7HaYukBzsEyAAmRdayjjodkcpKXHmt1bdp5VLSb?cluster=devnet.
 3. In the simulator, open `/tender/1`, click **Act as issuer**, then **Reveal** under "Simulator clock, fast-forward to:", then **Try to re-score after prices open** on any sealed bid: refused with `CannotScoreAfterRevealStart` (error 6016).
 4. `/cheat` runs 12 rigging attempts in the simulator; each card names the Rust test that asserts the same refusal on the compiled program (all 12 of 12).

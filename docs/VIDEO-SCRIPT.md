@@ -12,7 +12,7 @@ Dev3pack requires the video to run **under 3 minutes, strictly**. The story runs
 ## Setup (before you press record)
 
 1. Phantom: Settings → Developer Settings → turn on Testnet Mode and choose **Solana Devnet**. Use a wallet that is not one of the demo keys in `docs/PROOF.md`, and give it a little devnet SOL (https://faucet.solana.com, or **Try a 0.5 SOL airdrop** on `/devnet`).
-2. Open the app ({{LIVE_URL}}, or `http://localhost:3005` after `cd app && npm run dev`) in a clean window at 1440×900.
+2. Open the app (https://bidseal.vercel.app, or `http://localhost:3005` after `cd app && npm run dev`) in a clean window at 1440×900.
 3. Open `/simulator` and click the reset icon in the navbar (**Reset the simulator**; it appears only on simulator pages). The simulator clock only moves forward, so reset before every take.
 4. In other tabs, open the two finished devnet tenders: `/devnet/DTP7Zxzy5en7VLxuxmUDgWCJz8E1igcfbSSaqaUneNSN` (the score-lock moment) and `/devnet/6LCZ7dvVZ9jWBgwD3YxhpixzFZb8BZYGjKs9ZZ8z3pS5` (reveal and finalize).
 
@@ -97,4 +97,4 @@ Dev3pack requires the video to run **under 3 minutes, strictly**. The story runs
 ## After recording
 
 - Check that the exported file is under 3:00.
-- Upload, then put the link in `README.md` and `docs/SUBMISSION.md` (the `{{VIDEO_URL}}` placeholder).
+- Upload, then put the link in `README.md` and `docs/SUBMISSION.md` (the `https://youtu.be/GSqSuuRUj0A` placeholder).
